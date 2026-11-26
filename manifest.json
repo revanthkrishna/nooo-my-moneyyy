@@ -17,7 +17,15 @@
     },
     {
       "matches": ["<all_urls>"],
-      "js": ["src/rules.js", "src/animation.js", "src/content.js"],
+      "js": [
+        "src/vendor/gsap.min.js",
+        "src/rules.js",
+        "src/art/rig.js",
+        "src/art/poses.js",
+        "src/art/scene.js",
+        "src/animation.js",
+        "src/content.js"
+      ],
       "run_at": "document_start"
     }
   ],

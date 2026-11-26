@@ -5,6 +5,10 @@
   "description": "Chrome extension that plays a hand-to-hand money animation when you make a purchase.",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "serve": "python3 -m http.server 8787 --bind 127.0.0.1"
+    "serve": "python3 -m http.server 8787 --bind 127.0.0.1",
+    "vendor": "mkdir -p src/vendor && cp node_modules/gsap/dist/gsap.min.js src/vendor/"
+  },
+  "dependencies": {
+    "gsap": "3.15.1"
   }
 }

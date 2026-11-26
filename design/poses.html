@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pose sheet</title>
+<style>
+  body { margin: 0; padding: 12px; background: #F4F1EA; font: 12px system-ui, sans-serif; }
+  .grid { display: grid; grid-template-columns: repeat(3, 256px); gap: 8px; }
+  figure { margin: 0; background: #fff; border-radius: 8px; }
+  figcaption { padding: 2px 8px 6px; color: #555; }
+  svg { display: block; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script src="../src/art/rig.js"></script>
+<script src="../src/art/poses.js"></script>
+<script>
+  const R = PurchaseHandsRig;
+  const POSES = PurchaseHandsPoses;
+  const cells = [];
+  const view = (inner, label) =>
+    cells.push(`<figure><svg width="256" height="170" viewBox="-12 -64 128 85">${inner}</svg><figcaption>${label}</figcaption></figure>`);
+
+  view(R.hand(POSES.taker.relaxed).svg, 'taker · relaxed (arrives)');
+  view(R.hand(POSES.taker.open).svg, 'taker · open (receiving)');
+  view(R.hand(Object.assign({}, POSES.taker.grasp, { between: R.group('translate(70 -2) rotate(-8) scale(.9)', R.noteStack(3)) })).svg, 'taker · grasp (holding notes)');
+  view(R.hand(POSES.giver.ready).svg, 'giver · ready (back of hand)');
+  view(R.hand(POSES.giver.pinch).svg, 'giver · pinch');
+  view(R.hand(POSES.giver.release).svg, 'giver · release');
+  view(R.hand(Object.assign({}, POSES.wallet.hold, { between: R.group('translate(70 -2) rotate(90) scale(.8)', R.wallet(4)) })).svg, 'wallet hand · hold');
+  document.getElementById('grid').innerHTML = cells.join('');
+</script>
+</body>
+</html>

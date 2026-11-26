@@ -1,6 +1,8 @@
 # purchase-hands
 
-A Chrome extension that plays a short animation whenever you make a purchase online. A hand holding bills slides in from the right edge of the screen, a second hand reaches down from the top and takes them, and both pull back out of view. The number of bills grows with the amount: 1 bill under $10, up to 4 bills at $1,000 or more.
+A Chrome extension that plays a short animation whenever you make a purchase online.
+
+A mint circle peeks in from the top-right corner of the page. Inside it, a hand reaches in from the left and opens to receive. Two hands come in from the right: one holds a wallet, the other pinches notes out of it one at a time, carries them over and hands them off. Then everyone leaves and the circle shrinks away, all in under 3 seconds. The number of notes grows with the amount: 1 note under $10, up to 4 at $1,000 or more.
 
 ## Try it
 
@@ -52,7 +54,12 @@ All detection runs locally. Nothing is sent anywhere, and requests are only obse
 | `src/background.js` | Service worker. Collects signals per tab, decides, removes duplicates, keeps history |
 | `src/page-hook.js` | Runs in the page's own JS world. Watches `dataLayer` and `Shopify.checkout` |
 | `src/content.js` | Relays page-hook signals, scans page text, plays the animation |
-| `src/animation.js` | The vector hands animation, top-right corner. Shadow DOM, never blocks clicks, respects reduced motion |
+| `src/animation.js` | The animation: one GSAP timeline tweening the scene's numbers, redrawn every frame. Shadow DOM, never blocks clicks, respects reduced motion |
+| `src/art/rig.js` | Procedural ink-style hands: each hand is drawn from a few numbers (finger curl, spread, thumb angle), so every in-between frame is a real hand |
+| `src/art/poses.js` | The key poses (taker relaxed/open/grasp, top hand ready/pinch/release, wallet hand) |
+| `src/art/scene.js` | Lays out the circle, hands, wallet and notes; shared by the extension and the storyboard |
+| `src/vendor/gsap.min.js` | GSAP 3.15 (free under GreenSock's standard licence), copied from `node_modules` with `npm run vendor` |
+| `design/` | Storyboard source: `frames.js` (the 10 key states), `storyboard.html` and `poses.html` previews, `build-storyboard.js` exports SVGs |
 | `src/popup.*` | Testing panel: test button and recent detections |
 | `test/` | Node unit tests (`npm test`) and test pages |
 
@@ -64,4 +71,21 @@ npm test
 
 After editing, click the reload icon on the extension's card in `chrome://extensions`, then reload the page you're testing. To see the extension's decisions, open the service worker console from that card. It logs each signal, and whether it decided on a purchase, with a `[purchase-hands]` prefix.
 
-To work on the animation, open `test/pages/animation-preview.html` from the test server. Its scrubber pauses the animation at any moment.
+To work on the animation, open <http://127.0.0.1:8787/test/pages/animation-preview.html> from the test server. It has a speed control and a scrubber that pauses at any moment.
+
+### Design
+
+The storyboard for review lives on a Claude design canvas (one frame per state, plus the key hand poses). Its source is in `design/`:
+
+- <http://127.0.0.1:8787/design/storyboard.html> previews all frames (`?f=5,6&big=1` for a closer look).
+- <http://127.0.0.1:8787/design/poses.html> shows the key hand poses.
+- `node design/build-storyboard.js` exports the frames as SVG into `design/out/`.
+
+Change a pose in `src/art/poses.js` and both the storyboard and the extension pick it up.
+
+### Animation skills
+
+`.claude/skills/` holds the animation skills used to build this, so Claude sessions in this repo load them automatically:
+
+- From [greensock/gsap-skills](https://github.com/greensock/gsap-skills) (MIT): `gsap-core`, `gsap-timeline`, `gsap-plugins`, `gsap-performance`.
+- From [dylantarre/animation-principles](https://github.com/dylantarre/animation-principles) (MIT): `animator-traditional`, `anticipation-payoff`, `naturalistic-motion`.
