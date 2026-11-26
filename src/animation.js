@@ -53,6 +53,16 @@
         ? { from: 'taker.open', to: 'taker.grasp', t: t.grasp }
         : { from: 'taker.relaxed', to: 'taker.open', t: t.open };
     const taker = { dx: t.dx, dy: t.dy, rot: t.rot, pose: takerPose };
+    if (t.grasp <= 0 && t.open > 0 && t.open < 1) {
+      // Fingers open one after another, index first (overlapping action).
+      const P = root.PurchaseHandsPoses.taker;
+      const mixed = SC.mix(P.relaxed, P.open, Math.min(1, t.open));
+      mixed.curl = P.relaxed.curl.map((c, i) => {
+        const k = Math.max(0, Math.min(1, t.open * 1.4 - i * 0.13));
+        return c + (P.open.curl[i] - c) * k;
+      });
+      taker.pose = mixed;
+    }
 
     const w = s.wallet;
     const wallet = { dx: w.dx, dy: w.dy, tilt: w.tilt, inside: Math.max(0, Math.round(w.inside)) };
