@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Order received – Test Shop</title>
+  <script>
+    // Standard gtag.js snippet (without loading Google's script).
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    gtag('js', new Date());
+    gtag('config', 'G-TEST000000');
+  </script>
+  <style>body { font: 16px/1.5 system-ui, sans-serif; margin: 48px; }</style>
+</head>
+<body>
+  <h1>Test Shop</h1>
+  <p>Your payment went through.</p>
+  <script>
+    // What a store's checkout sends to Google Analytics 4 on the confirmation page.
+    // The order id changes with ?n= so you can replay the animation.
+    const n = new URLSearchParams(location.search).get('n') || '1';
+    setTimeout(() => {
+      gtag('event', 'purchase', {
+        transaction_id: 'TEST-GA4-' + n,
+        value: 42.99,
+        currency: 'USD',
+        items: [{ item_id: 'SKU1', item_name: 'Mug', price: 42.99, quantity: 1 }],
+      });
+    }, 500);
+  </script>
+</body>
+</html>

@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Animation preview</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; margin: 40px; color: #1a1a1a; background: #f4f3ef; }
+    button { font: inherit; padding: 8px 14px; margin: 0 8px 8px 0; border-radius: 10px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+    p { max-width: 560px; color: #555; }
+  </style>
+</head>
+<body>
+  <h1>Purchase Hands: animation preview</h1>
+  <p>Plays the overlay without the extension installed. The number of banknotes grows with the amount.</p>
+  <div>
+    <button data-amount="4.99" data-currency="USD">$4.99</button>
+    <button data-amount="42.99" data-currency="USD">$42.99</button>
+    <button data-amount="249" data-currency="EUR">€249</button>
+    <button data-amount="1299" data-currency="INR">₹1,299</button>
+    <button data-amount="">No amount</button>
+    <button data-test="1">Test run</button>
+  </div>
+  <script src="../../src/animation.js"></script>
+  <script>
+    document.querySelectorAll('button').forEach((b) => {
+      b.addEventListener('click', () => {
+        PurchaseHandsAnimation.play({
+          amount: b.dataset.amount ? Number(b.dataset.amount) : undefined,
+          currency: b.dataset.currency,
+          host: 'shop.example.com',
+          test: !!b.dataset.test,
+        });
+      });
+    });
+  </script>
+</body>
+</html>

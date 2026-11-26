@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Purchase Hands</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <span class="logo" aria-hidden="true">🫳💵🫴</span>
+    <h1>Purchase Hands</h1>
+  </header>
+
+  <section class="settings">
+    <label class="row">
+      <span>Play animation on purchases</span>
+      <input type="checkbox" id="enabled" role="switch">
+    </label>
+    <label class="row" id="mute-row" hidden>
+      <span>Mute on <strong id="mute-host"></strong></span>
+      <input type="checkbox" id="muted" role="switch">
+    </label>
+    <button id="test" type="button">Play test animation</button>
+    <p id="test-error" class="error" hidden>Open a regular web page (not a Chrome or Web Store page), reload it, and try again.</p>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>Recent purchases detected</h2>
+      <button id="clear" type="button" class="link">Clear</button>
+    </div>
+    <ul id="history"></ul>
+    <p id="empty" class="muted">Nothing yet. Detected purchases will show up here.</p>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>

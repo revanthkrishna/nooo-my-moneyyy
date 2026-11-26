@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ceramic Mug – Test Shop</title>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    dataLayer.push({ event: 'view_item', ecommerce: { value: 42.99, currency: 'USD' } });
+  </script>
+  <style>body { font: 16px/1.5 system-ui, sans-serif; margin: 48px; }</style>
+</head>
+<body>
+  <h1>Ceramic Mug</h1>
+  <p>$42.99 · Order now and it ships tomorrow. Questions about order 12345? Contact us.</p>
+  <button onclick="dataLayer.push({ event: 'add_to_cart', ecommerce: { value: 42.99, currency: 'USD' } })">Add to cart</button>
+</body>
+</html>

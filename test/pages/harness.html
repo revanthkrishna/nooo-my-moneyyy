@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Detection harness</title>
+  <style>
+    body { font: 14px/1.5 system-ui, sans-serif; margin: 32px; color: #1a1a1a; background: #f4f3ef; }
+    button { font: inherit; padding: 6px 12px; margin: 0 6px 6px 0; border-radius: 8px; border: 1px solid #ccc; background: #fff; cursor: pointer; }
+    #log { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; white-space: pre-wrap; font: 12px/1.5 ui-monospace, monospace; min-height: 120px; }
+  </style>
+  <script>
+    // Stand-in for the extension APIs, so the real page-hook.js and content.js
+    // can run in an ordinary tab. It plays the background worker's role.
+    window.__harness = { signals: [], listener: null, celebrated: false };
+    window.chrome = {
+      runtime: {
+        sendMessage(msg) {
+          const h = window.__harness;
+          h.signals.push(msg.signal);
+          const R = window.PurchaseHandsRules;
+          const sum = R.summarize(h.signals);
+          window.__log('signal ' + JSON.stringify(msg.signal) + '  → score ' + sum.score.toFixed(2));
+          if (!h.celebrated && sum.score >= R.THRESHOLD) {
+            h.celebrated = true;
+            window.__log('CELEBRATE ' + JSON.stringify({ amount: sum.amount, currency: sum.currency }));
+            h.listener({ type: 'celebrate', amount: sum.amount, currency: sum.currency, host: 'harness.test' }, {}, () => {});
+          }
+          return Promise.resolve();
+        },
+        onMessage: { addListener(fn) { window.__harness.listener = fn; } },
+      },
+    };
+    window.__log = (line) => {
+      const el = document.getElementById('log');
+      if (el) el.textContent += line + '\n';
+      else (window.__early = window.__early || []).push(line);
+    };
+  </script>
+  <script src="../../src/page-hook.js"></script>
+  <script src="../../src/rules.js"></script>
+  <script src="../../src/animation.js"></script>
+  <script src="../../src/content.js"></script>
+</head>
+<body>
+  <h1>Detection harness</h1>
+  <p>Runs the real <code>page-hook.js</code> and <code>content.js</code> with a fake <code>chrome</code> API. Click a button to act like a store page.</p>
+  <div>
+    <button id="gtag">gtag purchase ($42.99)</button>
+    <button id="ga4">dataLayer GA4 purchase (€19.50)</button>
+    <button id="noise">dataLayer add_to_cart (should be ignored)</button>
+    <button id="replace">Reassign window.dataLayer, then purchase</button>
+    <button id="reset">Reset</button>
+  </div>
+  <div id="log"></div>
+  <script>
+    (window.__early || []).forEach(window.__log);
+    window.dataLayer = window.dataLayer || [];
+    function gtag() { dataLayer.push(arguments); }
+    const reset = () => { window.__harness.signals = []; window.__harness.celebrated = false; };
+    document.getElementById('gtag').onclick = () =>
+      gtag('event', 'purchase', { transaction_id: 'H-' + Date.now(), value: 42.99, currency: 'USD' });
+    document.getElementById('ga4').onclick = () =>
+      dataLayer.push({ event: 'purchase', ecommerce: { transaction_id: 'H2-' + Date.now(), value: 19.5, currency: 'EUR' } });
+    document.getElementById('noise').onclick = () =>
+      dataLayer.push({ event: 'add_to_cart', ecommerce: { value: 5, currency: 'USD' } });
+    document.getElementById('replace').onclick = () => {
+      window.dataLayer = [];
+      dataLayer.push({ event: 'purchase', ecommerce: { transaction_id: 'H3-' + Date.now(), value: 7, currency: 'GBP' } });
+    };
+    document.getElementById('reset').onclick = () => { reset(); document.getElementById('log').textContent = ''; };
+  </script>
+</body>
+</html>

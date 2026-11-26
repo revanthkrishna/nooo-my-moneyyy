@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Thank you – Test Shopify Store</title>
+  <script>
+    // Shopify exposes the finished checkout on its thank-you page.
+    window.Shopify = window.Shopify || {};
+    window.Shopify.checkout = {
+      order_id: 5550001 + Number(new URLSearchParams(location.search).get('n') || 0),
+      total_price: '249.00',
+      currency: 'EUR',
+    };
+  </script>
+  <style>body { font: 16px/1.5 system-ui, sans-serif; margin: 48px; }</style>
+</head>
+<body>
+  <h1>Thank you, Alex!</h1>
+  <p>Order #1001 is confirmed.</p>
+</body>
+</html>
