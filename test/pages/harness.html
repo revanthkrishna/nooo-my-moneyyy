@@ -20,11 +20,12 @@
           h.signals.push(msg.signal);
           const R = window.PurchaseHandsRules;
           const sum = R.summarize(h.signals);
-          window.__log('signal ' + JSON.stringify(msg.signal) + '  → score ' + sum.score.toFixed(2));
-          if (!h.celebrated && sum.score >= R.THRESHOLD) {
+          const purchase = R.isPurchase(h.signals);
+          window.__log('signal ' + JSON.stringify(msg.signal) + (purchase ? '  → purchase' : ''));
+          if (!h.celebrated && purchase) {
             h.celebrated = true;
             window.__log('CELEBRATE ' + JSON.stringify({ amount: sum.amount, currency: sum.currency }));
-            h.listener({ type: 'celebrate', amount: sum.amount, currency: sum.currency, host: 'harness.test' }, {}, () => {});
+            h.listener({ type: 'celebrate', amount: sum.amount, currency: sum.currency }, {}, () => {});
           }
           return Promise.resolve();
         },

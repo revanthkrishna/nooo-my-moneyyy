@@ -4,24 +4,26 @@
  * Shared by the background service worker (via importScripts), the content
  * script (listed before it in the manifest) and the Node tests (via require).
  * Everything here is pure: it takes URLs / text / request bodies and returns
- * "signals". The background worker combines signals into a confidence score.
+ * "signals". isPurchase() decides whether a page's signals add up to a purchase.
  */
 (function (root) {
   'use strict';
 
-  // How much each kind of evidence counts on its own (0..1).
-  // Scores are combined with a "noisy OR": 1 - Π(1 - weight).
-  const WEIGHTS = {
-    analytics_purchase: 0.9, // GA4 / Meta / TikTok / Pinterest purchase event
-    shopify_checkout: 0.9,   // window.Shopify.checkout on the thank-you page
-    platform_url: 0.8,       // a known store platform's order-confirmation URL
-    confirmation_text: 0.5,  // "Thank you for your order" etc.
-    url_keyword: 0.35,       // /thank-you, /order-confirmation, /checkout/success …
-    order_number: 0.3,       // "Order #10482"
-  };
-
-  // Any single strong signal passes; generic clues need URL + text + order number.
-  const THRESHOLD = 0.75;
+  // The rule: a purchase is ANY one strong signal, or ALL of the weak ones.
+  //
+  // Strong signals only happen on real order confirmations.
+  const STRONG = [
+    'analytics_purchase', // GA4 / Meta / TikTok / Pinterest purchase event
+    'shopify_checkout',   // window.Shopify.checkout on the thank-you page
+    'platform_url',       // a known store platform's order-confirmation URL
+  ];
+  // Weak signals each show up on plenty of non-purchase pages (newsletter
+  // "thank you" pages, help articles), so they only count together.
+  const WEAK = [
+    'url_keyword',        // /thank-you, /order-confirmation, /checkout/success …
+    'confirmation_text',  // "Thank you for your order" etc.
+    'order_number',       // "Order #10482"
+  ];
 
   const PLATFORM_URL_PATTERNS = [
     { name: 'Shopify', re: /\/checkouts\/(?:[a-z]{1,3}\/)?[^/]+\/thank[-_]you/i },
@@ -194,21 +196,16 @@
     return null;
   }
 
-  /** Combined confidence (0..1) for a list of signals; each type counts once. */
-  function score(signals) {
-    const best = {};
-    for (const s of signals) {
-      const w = WEIGHTS[s.type] || 0;
-      if (!(s.type in best) || w > best[s.type]) best[s.type] = w;
-    }
-    let miss = 1;
-    for (const w of Object.values(best)) miss *= 1 - w;
-    return 1 - miss;
+  /** Any one strong signal, or every weak signal. */
+  function isPurchase(signals) {
+    const seen = new Set(signals.map((s) => s.type));
+    return STRONG.some((t) => seen.has(t)) || WEAK.every((t) => seen.has(t));
   }
 
-  /** Best order id / amount / currency across signals, strongest first. */
+  /** Best order id / amount / currency across signals, strong signals first. */
   function summarize(signals) {
-    const ranked = [...signals].sort((a, b) => (WEIGHTS[b.type] || 0) - (WEIGHTS[a.type] || 0));
+    const rank = (s) => (STRONG.includes(s.type) ? 0 : 1);
+    const ranked = [...signals].sort((a, b) => rank(a) - rank(b));
     const pick = (key) => {
       const s = ranked.find((x) => x[key] !== undefined && x[key] !== null && x[key] !== '');
       return s ? s[key] : undefined;
@@ -218,7 +215,6 @@
       amount: pick('value'),
       currency: pick('currency'),
       types: [...new Set(ranked.map((s) => s.type))],
-      score: score(signals),
     };
   }
 
@@ -232,13 +228,13 @@
   }
 
   const api = {
-    WEIGHTS,
-    THRESHOLD,
+    STRONG,
+    WEAK,
     ANALYTICS_URL_FILTERS,
     urlSignals,
     textSignals,
     parseAnalyticsHit,
-    score,
+    isPurchase,
     summarize,
     dedupeKeys,
   };

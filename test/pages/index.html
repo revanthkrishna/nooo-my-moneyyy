@@ -18,7 +18,7 @@
   <ul>
     <li><a href="ga4-purchase.html">GA4 purchase event</a>: the page pushes a <code>purchase</code> event to <code>dataLayer</code> ($42.99).</li>
     <li><a href="checkouts/c/test123/thank-you.html">Shopify-style thank-you page</a>: matches the Shopify URL and sets <code>Shopify.checkout</code> (€249).</li>
-    <li><a href="order-confirmation.html">Generic confirmation page</a>: matches only on the URL keyword, the "Thank you for your order" text and the order number (no amount).</li>
+    <li><a href="order-confirmation.html">Generic confirmation page</a>: matches only on the URL keyword, the "Thank you for your order" text and the order number (no amount, so 1 bill).</li>
   </ul>
 
   <h2>Should NOT play</h2>
@@ -34,6 +34,6 @@
   </ul>
 
   <p>Reloading a page that already played should not play again: each order plays once.
-  To replay, clear the extension's storage, or change the <code>?n=</code> query, for example <a href="ga4-purchase.html?n=2">ga4-purchase.html?n=2</a>.</p>
+  To replay, click <strong>Clear</strong> in the extension popup, or change the <code>?n=</code> query, for example <a href="ga4-purchase.html?n=2">ga4-purchase.html?n=2</a>.</p>
 </body>
 </html>

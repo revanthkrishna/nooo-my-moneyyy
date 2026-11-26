@@ -1,36 +1,20 @@
 'use strict';
 
+// Testing panel: play the animation on demand and see what was detected.
+
 const SIGNAL_LABELS = {
   analytics_purchase: 'analytics event',
   shopify_checkout: 'Shopify order',
-  platform_url: 'checkout page',
-  url_keyword: 'URL',
+  platform_url: 'checkout page URL',
+  url_keyword: 'URL keyword',
   confirmation_text: 'page text',
   order_number: 'order number',
 };
 
-const STATUS_LABELS = {
-  muted: 'muted site',
-  disabled: 'paused',
-};
-
-const TEST_AMOUNTS = [
-  [4.99, 'USD'],
-  [42.5, 'USD'],
-  [249, 'EUR'],
-  [1299, 'INR'],
-];
+// Amounts chosen to show 1, 2, 3 and 4 bills.
+const TEST_AMOUNTS = [4.99, 42.5, 249, 1299];
 
 const $ = (id) => document.getElementById(id);
-
-function hostOf(url) {
-  try {
-    const u = new URL(url);
-    return /^https?:$/.test(u.protocol) ? u.hostname.replace(/^www\./, '') : '';
-  } catch (e) {
-    return '';
-  }
-}
 
 function formatAmount(amount, currency) {
   if (typeof amount !== 'number') return '';
@@ -64,12 +48,6 @@ function renderHistory(history) {
     const host = document.createElement('span');
     host.className = 'host';
     host.textContent = item.host || 'unknown site';
-    if (STATUS_LABELS[item.status]) {
-      const badge = document.createElement('span');
-      badge.className = 'status';
-      badge.textContent = STATUS_LABELS[item.status];
-      host.appendChild(badge);
-    }
     const amount = document.createElement('span');
     amount.className = 'amount';
     amount.textContent = formatAmount(item.amount, item.currency);
@@ -78,50 +56,35 @@ function renderHistory(history) {
     const meta = document.createElement('div');
     meta.className = 'meta';
     const signals = (item.signals || []).map((s) => SIGNAL_LABELS[s] || s).join(' · ');
-    meta.textContent = timeAgo(item.ts) + (signals ? ' · via ' + signals : '');
+    meta.textContent = timeAgo(item.ts) + (signals ? ' · ' + signals : '');
 
     li.append(top, meta);
     list.appendChild(li);
   }
 }
 
+let nextTest = 0;
+
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const host = tab ? hostOf(tab.url || '') : '';
-  const stored = await chrome.storage.local.get({ enabled: true, mutedHosts: [], history: [] });
-
-  $('enabled').checked = stored.enabled;
-  $('enabled').addEventListener('change', (e) => chrome.storage.local.set({ enabled: e.target.checked }));
-
-  if (host) {
-    $('mute-row').hidden = false;
-    $('mute-host').textContent = host;
-    $('muted').checked = stored.mutedHosts.includes(host);
-    $('muted').addEventListener('change', async (e) => {
-      const { mutedHosts } = await chrome.storage.local.get({ mutedHosts: [] });
-      const next = mutedHosts.filter((h) => h !== host);
-      if (e.target.checked) next.push(host);
-      await chrome.storage.local.set({ mutedHosts: next });
-    });
-  }
+  const { history } = await chrome.storage.local.get({ history: [] });
 
   $('test').addEventListener('click', async () => {
     $('test-error').hidden = true;
-    const [amount, currency] = TEST_AMOUNTS[Math.floor(Math.random() * TEST_AMOUNTS.length)];
+    const amount = TEST_AMOUNTS[nextTest++ % TEST_AMOUNTS.length];
     try {
-      await chrome.tabs.sendMessage(tab.id, { type: 'celebrate', test: true, amount, currency, host }, { frameId: 0 });
-      window.close();
+      await chrome.tabs.sendMessage(tab.id, { type: 'celebrate', amount }, { frameId: 0 });
     } catch (e) {
       $('test-error').hidden = false;
     }
   });
 
   $('clear').addEventListener('click', async () => {
-    await chrome.storage.local.set({ history: [] });
+    await chrome.storage.local.set({ history: [], seen: {} });
     renderHistory([]);
   });
 
-  renderHistory(stored.history);
+  renderHistory(history);
 }
 
 init();

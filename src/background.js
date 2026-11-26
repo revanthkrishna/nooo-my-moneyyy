@@ -2,8 +2,9 @@
  * Background service worker: the decision maker.
  *
  * Collects signals per tab (URL rules, analytics hits seen via webRequest,
- * and page signals from the content script), scores them, and when the score
- * passes the threshold tells the tab to play the animation, once per order.
+ * and page signals from the content script). When they add up to a purchase
+ * (see isPurchase in rules.js) it tells the tab to play the animation, once
+ * per order.
  */
 importScripts('rules.js');
 
@@ -48,9 +49,9 @@ function addSignal(tabId, signal) {
   if (tabId < 0) return;
   const s = tabState(tabId);
   s.signals.push(signal);
-  const score = R.score(s.signals);
-  log('tab', tabId, signal.type, signal.detail || '', 'score', score.toFixed(2));
-  if (s.celebrated || s.timer || score < R.THRESHOLD) return;
+  const purchase = R.isPurchase(s.signals);
+  log('tab', tabId, signal.type, signal.detail || '', purchase ? '→ purchase' : '');
+  if (s.celebrated || s.timer || !purchase) return;
   s.timer = setTimeout(() => decide(tabId, s), DECIDE_DELAY_MS);
 }
 
@@ -69,43 +70,34 @@ async function decide(tabId, s) {
 
   const summary = R.summarize(s.signals);
   const host = hostOf(s.url);
-  const stored = await chrome.storage.local.get({ enabled: true, mutedHosts: [], seen: {}, history: [] });
+  const stored = await chrome.storage.local.get({ seen: {}, history: [] });
   const keys = R.dedupeKeys(s.url, summary.orderId);
   const duplicate = keys.some((k) => stored.seen[k]);
 
-  let status = 'played';
-  if (duplicate) status = 'duplicate';
-  else if (!stored.enabled) status = 'disabled';
-  else if (stored.mutedHosts.includes(host)) status = 'muted';
+  log(duplicate ? 'already played for this order' : 'play', summary);
+  if (duplicate) return;
 
-  log('decision', status, summary);
+  const now = Date.now();
+  keys.forEach((k) => (stored.seen[k] = now));
+  const seen = Object.fromEntries(
+    Object.entries(stored.seen)
+      .sort((x, y) => y[1] - x[1])
+      .slice(0, SEEN_LIMIT)
+  );
+  // History is only shown in the popup's testing panel.
+  const entry = {
+    host,
+    url: s.url,
+    amount: summary.amount,
+    currency: summary.currency,
+    orderId: summary.orderId,
+    signals: summary.types,
+    ts: now,
+  };
+  const history = [entry, ...stored.history].slice(0, HISTORY_LIMIT);
+  await chrome.storage.local.set({ seen, history });
 
-  if (!duplicate) {
-    const now = Date.now();
-    keys.forEach((k) => (stored.seen[k] = now));
-    const seen = Object.fromEntries(
-      Object.entries(stored.seen)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, SEEN_LIMIT)
-    );
-    const entry = {
-      host,
-      url: s.url,
-      amount: summary.amount,
-      currency: summary.currency,
-      orderId: summary.orderId,
-      signals: summary.types,
-      score: Math.round(summary.score * 100) / 100,
-      status,
-      ts: now,
-    };
-    const history = [entry, ...stored.history].slice(0, HISTORY_LIMIT);
-    await chrome.storage.local.set({ seen, history });
-  }
-
-  if (status === 'played') {
-    deliver(tabId, { type: 'celebrate', amount: summary.amount, currency: summary.currency, host });
-  }
+  deliver(tabId, { type: 'celebrate', amount: summary.amount, currency: summary.currency });
 }
 
 /** Send to the tab's top frame, retrying while its content script loads. */

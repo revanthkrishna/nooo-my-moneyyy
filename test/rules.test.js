@@ -111,28 +111,25 @@ test('parseAnalyticsHit: unrelated hosts', () => {
   assert.equal(R.parseAnalyticsHit('https://notfacebook.com/tr?ev=Purchase'), null);
 });
 
-test('score: one strong signal is enough', () => {
+test('isPurchase: any one strong signal is enough', () => {
   for (const type of ['analytics_purchase', 'shopify_checkout', 'platform_url']) {
-    assert.ok(R.score([{ type }]) >= R.THRESHOLD, type);
+    assert.equal(R.isPurchase([{ type }]), true, type);
   }
 });
 
-test('score: generic clues need URL + text + order number together', () => {
+test('isPurchase: weak signals only count all together', () => {
   const url = { type: 'url_keyword' };
   const text = { type: 'confirmation_text' };
   const order = { type: 'order_number' };
-  assert.ok(R.score([url, text, order]) >= R.THRESHOLD);
-  assert.ok(R.score([text, order]) < R.THRESHOLD);
-  assert.ok(R.score([url, text]) < R.THRESHOLD);
-  assert.ok(R.score([url, order]) < R.THRESHOLD);
+  assert.equal(R.isPurchase([url, text, order]), true);
+  assert.equal(R.isPurchase([text, order]), false);
+  assert.equal(R.isPurchase([url, text]), false);
+  assert.equal(R.isPurchase([url, order]), false);
+  assert.equal(R.isPurchase([text, text, text]), false);
+  assert.equal(R.isPurchase([]), false);
 });
 
-test('score: repeating the same signal type does not add up', () => {
-  const text = { type: 'confirmation_text' };
-  assert.equal(R.score([text, text, text]), R.score([text]));
-});
-
-test('summarize: prefers the strongest signal for amount and order id', () => {
+test('summarize: prefers strong signals for amount and order id', () => {
   const s = R.summarize([
     { type: 'order_number', orderId: '999' },
     { type: 'analytics_purchase', orderId: 'T-1', value: 10, currency: 'USD' },
@@ -141,7 +138,7 @@ test('summarize: prefers the strongest signal for amount and order id', () => {
   assert.equal(s.orderId, 'T-1');
   assert.equal(s.amount, 10);
   assert.equal(s.currency, 'USD');
-  assert.deepEqual(s.types, ['analytics_purchase', 'url_keyword', 'order_number']);
+  assert.deepEqual(s.types, ['analytics_purchase', 'order_number', 'url_keyword']); // strong first
 });
 
 test('dedupeKeys: keeps the query (Amazon reuses one path) and adds the order', () => {

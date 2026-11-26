@@ -1,174 +1,131 @@
 /*
- * The hand-to-hand money animation.
+ * The hand-to-hand money animation, drawn as vector hands in the top-right
+ * corner of the page:
  *
- * Self-contained: renders into a closed shadow root so page styles can't touch
- * it, never blocks clicks (pointer-events: none), and removes itself.
- * Exposes globalThis.PurchaseHandsAnimation.play({ amount, currency, host, test }).
+ *   1. The giving hand slides in from the right edge, palm up, holding bills
+ *      (1–4 bills depending on the amount).
+ *   2. The taking hand reaches down from the top edge, at 90° to it.
+ *   3. It closes its fingers on the bills.
+ *   4. Both hands pull back out of view, the bills going with the taker.
+ *
+ * Self-contained: renders into a closed shadow root, never blocks clicks,
+ * and removes itself. Exposes globalThis.PurchaseHandsAnimation.play({ amount }).
  */
 (function (root) {
   'use strict';
 
-  const TOTAL_MS = 3600;
-  const NOTE_START_MS = 520;
-  const NOTE_FLIGHT_MS = 900;
-  const NOTE_STAGGER_MS = 150;
+  const NS = 'http://www.w3.org/2000/svg';
+  const SIZE = 240;   // drawing coordinates (SVG viewBox)
+  const SCALE = 1.2;  // on-screen size = SIZE * SCALE CSS pixels
+
+  // Timeline (ms)
+  const GIVER_IN = [0, 560];
+  const TAKER_IN = [520, 1060];
+  const GRAB = [1100, 1300];
+  const TAKER_OUT = [1460, 1980];
+  const GIVER_OUT = [1560, 2080];
+  const TOTAL = 2120;
+
+  // Where the bills change hands, in SVG coordinates.
+  const HANDOFF = { x: 124, y: 122 };
+
+  const OUTLINE = '#2b211c';
+  const GIVER = { skin: '#f3c39d', sleeve: '#3d5fa8', cuff: '#f4efe6' };
+  const TAKER = { skin: '#b97a50', sleeve: '#e39a3b', cuff: '#f4efe6', nails: true };
 
   let active = null;
 
-  function formatAmount(amount, currency) {
-    if (typeof amount !== 'number' || !Number.isFinite(amount)) return null;
-    if (currency) {
-      try {
-        return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(amount);
-      } catch (e) {
-        /* unknown currency code */
-      }
-    }
-    return amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  }
-
-  // $1–9 → 1 note, $10–99 → 2, $100–999 → 3, $1000+ → 4.
-  function noteCount(amount) {
+  // $1–9 → 1 bill, $10–99 → 2, $100–999 → 3, $1000+ → 4.
+  function billCount(amount) {
     if (!(amount > 0)) return 1;
     return Math.max(1, Math.min(4, Math.floor(Math.log10(amount)) + 1));
   }
 
-  const CSS = `
-    :host { all: initial; }
-    .card {
-      position: fixed;
-      right: 24px;
-      bottom: 24px;
-      width: 260px;
-      box-sizing: border-box;
-      padding: 12px 18px 16px;
-      border-radius: 22px;
-      background: rgba(20, 20, 26, 0.88);
-      -webkit-backdrop-filter: blur(14px) saturate(140%);
-      backdrop-filter: blur(14px) saturate(140%);
-      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-      color: #fff;
-      font: 500 13px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-      pointer-events: none;
-      animation:
-        card-in 360ms cubic-bezier(.2, .9, .3, 1.2) both,
-        card-out 420ms ease-in calc(var(--total) - 440ms) forwards;
-    }
-    .stage { position: relative; height: 104px; }
-    .emoji {
-      position: absolute;
-      line-height: 1;
-      font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
-      user-select: none;
-    }
-    .giver {
-      left: 0;
-      top: 4px;
-      font-size: 56px;
-      transform-origin: 20% 30%;
-      animation: give 520ms ease-in-out 300ms both;
-    }
-    .receiver {
-      right: 0;
-      top: 46px;
-      font-size: 56px;
-      transform: scaleX(-1);
-      animation: catch 420ms ease-out var(--catch-at) both;
-    }
-    .flight {
-      position: absolute;
-      left: 44px;
-      top: 30px;
-      animation: fly-x ${NOTE_FLIGHT_MS}ms cubic-bezier(.45, 0, .55, 1) var(--d) both;
-    }
-    .arc { display: block; animation: fly-y ${NOTE_FLIGHT_MS}ms linear var(--d) both; }
-    .note {
-      display: block;
-      font-size: 32px;
-      animation:
-        appear 160ms ease-out var(--d) both,
-        tuck 260ms ease-in calc(var(--d) + ${NOTE_FLIGHT_MS}ms) forwards;
-    }
-    .sparkle {
-      right: 10px;
-      top: 18px;
-      font-size: 18px;
-      opacity: 0;
-      animation: sparkle 700ms ease-out var(--catch-at) both;
-    }
-    .caption {
-      display: flex;
-      align-items: baseline;
-      gap: 8px;
-      margin-top: 6px;
-      animation: rise 360ms ease-out 1150ms both;
-    }
-    .amount {
-      flex: none;
-      white-space: nowrap;
-      font-size: 22px;
-      font-weight: 700;
-      letter-spacing: -0.01em;
-      font-variant-numeric: tabular-nums;
-    }
-    .where {
-      opacity: 0.72;
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      min-width: 0;
-    }
+  function svg(tag, attrs, parent) {
+    const node = root.document.createElementNS(NS, tag);
+    for (const k in attrs) node.setAttribute(k, attrs[k]);
+    if (parent) parent.appendChild(node);
+    return node;
+  }
 
-    @keyframes card-in {
-      from { opacity: 0; transform: translateY(18px) scale(0.94); }
-      to { opacity: 1; transform: none; }
-    }
-    @keyframes card-out {
-      to { opacity: 0; transform: translateY(14px) scale(0.97); }
-    }
-    @keyframes give {
-      0% { transform: none; }
-      45% { transform: rotate(12deg) translateY(4px); }
-      100% { transform: rotate(-4deg); }
-    }
-    @keyframes catch {
-      0% { transform: scaleX(-1) translateY(0); }
-      35% { transform: scaleX(-1) translateY(7px) rotate(-6deg); }
-      100% { transform: scaleX(-1) translateY(0); }
-    }
-    @keyframes fly-x {
-      from { transform: translateX(0); }
-      to { transform: translateX(var(--dx)); }
-    }
-    @keyframes fly-y {
-      0% { transform: translateY(0) rotate(-14deg); animation-timing-function: cubic-bezier(.2, .6, .4, 1); }
-      48% { transform: translateY(-32px) rotate(2deg); animation-timing-function: cubic-bezier(.6, 0, .8, .4); }
-      100% { transform: translateY(var(--dy)) rotate(16deg); }
-    }
-    @keyframes appear {
-      from { opacity: 0; transform: scale(0.6); }
-      to { opacity: 1; transform: none; }
-    }
-    @keyframes tuck {
-      to { opacity: 0; transform: scale(0.55) translateY(6px); }
-    }
-    @keyframes sparkle {
-      0% { opacity: 0; transform: scale(0.4) rotate(-20deg); }
-      40% { opacity: 1; transform: scale(1.15) rotate(0deg); }
-      100% { opacity: 0; transform: scale(0.9) translateY(-8px); }
-    }
-    @keyframes rise {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: none; }
-    }
+  // Draw shapes twice: a thick dark pass, then the fill pass on top. The
+  // result is one clean outline around the merged shape, with thin dark lines
+  // only where parts don't touch (between fingers).
+  function outlined(parent, draw) {
+    const out = svg('g', {}, parent);
+    const fill = svg('g', {}, parent);
+    draw(out, (color) => ({ fill: OUTLINE, stroke: OUTLINE, 'stroke-width': 5, 'stroke-linejoin': 'round' }), true);
+    draw(fill, (color) => ({ fill: color }), false);
+    return [out, fill];
+  }
 
-    @media (prefers-reduced-motion: reduce) {
-      .card { animation: fade-in 200ms both, card-out 300ms ease-in calc(var(--total) - 320ms) forwards; }
-      .giver, .receiver, .sparkle, .caption { animation: none; }
-      .flight { display: none; }
-      @keyframes fade-in { from { opacity: 0; } }
+  /*
+   * A hand pointing "up" in its own coordinates: finger bases on y = 0,
+   * fingertips at negative y, wrist and sleeve at positive y (the sleeve runs
+   * far enough to stay off-screen). Thumb on the left (negative x).
+   * Returns the finger and thumb groups so they can be animated.
+   */
+  function drawHand(parent, look) {
+    const fingerGroups = [];
+    const thumbGroups = [];
+    const FINGERS = [
+      { x: -19.6, len: 42 }, // index
+      { x: -9.8, len: 47 },  // middle
+      { x: 0, len: 44 },     // ring
+      { x: 9.8, len: 35 },   // pinky
+    ];
+
+    outlined(parent, (g, paint, isOutline) => {
+      // Thumb, rotating around where it joins the palm.
+      const thumbAt = svg('g', { transform: 'translate(-15 24)' }, g);
+      const thumb = svg('g', { style: 'transform: rotate(-38deg); transform-origin: 0 0; transform-box: view-box' }, thumbAt);
+      svg('rect', Object.assign({ x: -6, y: -34, width: 12, height: 38, rx: 6 }, paint(look.skin)), thumb);
+      thumbGroups.push(thumb);
+
+      // Palm.
+      svg('rect', Object.assign({ x: -20.5, y: -8, width: 41, height: 50, rx: 14 }, paint(look.skin)), g);
+
+      // Fingers, curling toward the palm by scaling around y = 0.
+      const fingers = svg('g', { style: 'transform-origin: 0 0; transform-box: view-box' }, g);
+      for (const f of FINGERS) {
+        svg('rect', Object.assign({ x: f.x, y: -f.len, width: 9.4, height: f.len + 10, rx: 4.7 }, paint(look.skin)), fingers);
+        if (look.nails && !isOutline) {
+          svg('rect', { x: f.x + 2, y: -f.len + 2.2, width: 5.4, height: 7.5, rx: 2.7, fill: '#ffffff', opacity: 0.35 }, fingers);
+        }
+      }
+      fingerGroups.push(fingers);
+    });
+
+    // Sleeve, then shirt cuff, each outlined on its own so the seams show.
+    outlined(parent, (g, paint) => {
+      svg('rect', Object.assign({ x: -22, y: 46, width: 44, height: 260 }, paint(look.sleeve)), g);
+    });
+    outlined(parent, (g, paint) => {
+      svg('rect', Object.assign({ x: -24, y: 36, width: 48, height: 15, rx: 4 }, paint(look.cuff)), g);
+    });
+
+    return { fingerGroups, thumbGroups };
+  }
+
+  function drawBills(parent, count) {
+    const tilt = [-5, 4, -2, 6];
+    for (let i = 0; i < count; i++) {
+      const b = svg(
+        'g',
+        { transform: `translate(${HANDOFF.x - 25 - i * 2} ${HANDOFF.y - 14 - i * 2.5}) rotate(${tilt[i]} 25 14)` },
+        parent
+      );
+      svg('rect', { x: 0, y: 0, width: 50, height: 28, rx: 3, fill: '#86c98f', stroke: OUTLINE, 'stroke-width': 2 }, b);
+      svg('rect', { x: 4, y: 4, width: 42, height: 20, rx: 2, fill: 'none', stroke: '#3f8a52', 'stroke-width': 1.2 }, b);
+      svg('circle', { cx: 25, cy: 14, r: 6.5, fill: '#b5e3bb', stroke: '#3f8a52', 'stroke-width': 1.2 }, b);
+      svg('circle', { cx: 10, cy: 14, r: 2, fill: '#3f8a52' }, b);
+      svg('circle', { cx: 40, cy: 14, r: 2, fill: '#3f8a52' }, b);
     }
-  `;
+  }
+
+  const at = (ms) => ms / TOTAL;
+  const EASE_OUT = 'cubic-bezier(.2, .85, .3, 1)';
+  const EASE_IN = 'cubic-bezier(.55, 0, .8, .35)';
 
   function play(opts) {
     opts = opts || {};
@@ -176,93 +133,127 @@
     if (!doc || !doc.documentElement) return;
     if (active) active.remove();
 
-    const amountText = formatAmount(opts.amount, opts.currency);
-    const notes = noteCount(opts.amount);
-    const catchAt = NOTE_START_MS + NOTE_FLIGHT_MS + (notes - 1) * NOTE_STAGGER_MS;
-    const total = Math.max(TOTAL_MS, catchAt + 1900);
-
     const host = doc.createElement('purchase-hands-overlay');
-    host.style.cssText = 'all: initial; position: fixed; z-index: 2147483647; pointer-events: none;';
+    host.style.cssText =
+      'all: initial; position: fixed; top: 0; right: 0; width: ' + SIZE * SCALE + 'px; height: ' + SIZE * SCALE + 'px;' +
+      'z-index: 2147483647; pointer-events: none;';
+    host.setAttribute('aria-hidden', 'true');
     const shadow = host.attachShadow({ mode: 'closed' });
 
-    const style = doc.createElement('style');
-    style.textContent = CSS;
-    shadow.appendChild(style);
+    const stage = svg('svg', {
+      width: SIZE * SCALE,
+      height: SIZE * SCALE,
+      viewBox: `0 0 ${SIZE} ${SIZE}`,
+      style: 'display:block; overflow:hidden; filter: drop-shadow(0 6px 10px rgba(0,0,0,.22));',
+    });
+    shadow.appendChild(stage);
 
-    const card = doc.createElement('div');
-    card.className = 'card';
-    card.setAttribute('role', 'status');
-    card.setAttribute('aria-live', 'polite');
-    card.style.setProperty('--total', total + 'ms');
-    card.style.setProperty('--catch-at', catchAt + 'ms');
+    // Giving hand: comes from the right, palm up, fingers pointing left.
+    const giverMove = svg('g', {}, stage);
+    const giverPose = svg('g', { transform: `translate(${HANDOFF.x - 2} ${HANDOFF.y}) rotate(-90)` }, giverMove);
+    drawHand(giverPose, GIVER);
 
-    const stage = doc.createElement('div');
-    stage.className = 'stage';
-    stage.setAttribute('aria-hidden', 'true');
+    // Bills: ride in with the giver, leave with the taker.
+    const billsMove = svg('g', {}, stage);
+    drawBills(billsMove, billCount(opts.amount));
 
-    const giver = doc.createElement('span');
-    giver.className = 'emoji giver';
-    giver.textContent = '\u{1FAF3}'; // 🫳 palm down hand
-    stage.appendChild(giver);
+    // Taking hand: comes from the top, fingers pointing down.
+    const takerMove = svg('g', {}, stage);
+    const takerPose = svg('g', { transform: `translate(${HANDOFF.x} ${HANDOFF.y - 46}) rotate(180)` }, takerMove);
+    const taker = drawHand(takerPose, TAKER);
 
-    for (let i = 0; i < notes; i++) {
-      const flight = doc.createElement('span');
-      flight.className = 'flight';
-      flight.style.setProperty('--d', NOTE_START_MS + i * NOTE_STAGGER_MS + 'ms');
-      // Later notes land slightly further along / higher, like a small stack.
-      flight.style.setProperty('--dx', 128 - i * 5 + 'px');
-      flight.style.setProperty('--dy', 12 - i * 3 + 'px');
-      const arc = doc.createElement('span');
-      arc.className = 'arc';
-      const note = doc.createElement('span');
-      note.className = 'emoji note';
-      note.style.position = 'static';
-      note.textContent = '\u{1F4B5}'; // 💵 banknote
-      arc.appendChild(note);
-      flight.appendChild(arc);
-      stage.appendChild(flight);
-    }
-
-    const receiver = doc.createElement('span');
-    receiver.className = 'emoji receiver';
-    receiver.textContent = '\u{1FAF4}'; // 🫴 palm up hand
-    stage.appendChild(receiver);
-
-    const sparkle = doc.createElement('span');
-    sparkle.className = 'emoji sparkle';
-    sparkle.textContent = '✨'; // ✨
-    stage.appendChild(sparkle);
-
-    const caption = doc.createElement('div');
-    caption.className = 'caption';
-    const amountEl = doc.createElement('span');
-    amountEl.className = 'amount';
-    const whereEl = doc.createElement('span');
-    whereEl.className = 'where';
-    const site = opts.host ? String(opts.host) : '';
-
-    if (opts.test && !amountText) {
-      amountEl.textContent = 'Test run';
-      whereEl.textContent = site ? 'on ' + site : '';
-    } else if (amountText) {
-      amountEl.textContent = '−' + amountText; // "−$42.99"
-      whereEl.textContent = site ? 'at ' + site : 'spent';
-    } else {
-      amountEl.textContent = 'Purchase!';
-      whereEl.textContent = site ? 'at ' + site : '';
-    }
-    caption.append(amountEl, whereEl);
-
-    card.append(stage, caption);
-    shadow.appendChild(card);
     doc.documentElement.appendChild(host);
     active = host;
 
-    setTimeout(() => {
+    const reduced = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const animations = [];
+
+    if (reduced) {
+      // No sliding: briefly show the moment of the handoff.
+      animations.push(stage.animate([{ opacity: 0 }, { opacity: 1, offset: 0.2 }, { opacity: 1, offset: 0.8 }, { opacity: 0 }], {
+        duration: 1600,
+        fill: 'both',
+      }));
+    } else {
+      const timing = { duration: TOTAL, fill: 'both' };
+      const off = SIZE; // far enough to be fully off-screen
+
+      animations.push(giverMove.animate(
+        [
+          { offset: 0, transform: `translateX(${off}px)`, easing: EASE_OUT },
+          { offset: at(GIVER_IN[1]), transform: 'translateX(0px)' },
+          // a small "here you go" lift toward the taker
+          { offset: at(TAKER_IN[1]), transform: 'translateX(-4px)' },
+          { offset: at(GIVER_OUT[0]), transform: 'translateX(0px)', easing: EASE_IN },
+          { offset: at(GIVER_OUT[1]), transform: `translateX(${off}px)` },
+          { offset: 1, transform: `translateX(${off}px)` },
+        ],
+        timing
+      ));
+
+      animations.push(billsMove.animate(
+        [
+          { offset: 0, transform: `translate(${off}px, 0px)`, easing: EASE_OUT },
+          { offset: at(GIVER_IN[1]), transform: 'translate(0px, 0px)' },
+          { offset: at(TAKER_IN[1]), transform: 'translate(-4px, 0px)' },
+          { offset: at(GRAB[0]), transform: 'translate(-4px, 0px)' },
+          { offset: at(GRAB[1]), transform: 'translate(-2px, -5px)' },
+          { offset: at(TAKER_OUT[0]), transform: 'translate(-2px, -5px)', easing: EASE_IN },
+          { offset: at(TAKER_OUT[1]), transform: `translate(-2px, ${-off - 10}px)` },
+          { offset: 1, transform: `translate(-2px, ${-off - 10}px)` },
+        ],
+        timing
+      ));
+
+      animations.push(takerMove.animate(
+        [
+          { offset: 0, transform: `translateY(${-off}px)` },
+          { offset: at(TAKER_IN[0]), transform: `translateY(${-off}px)`, easing: EASE_OUT },
+          { offset: at(TAKER_IN[1]), transform: 'translateY(0px)' },
+          { offset: at(GRAB[1]), transform: 'translateY(-3px)' },
+          { offset: at(TAKER_OUT[0]), transform: 'translateY(-3px)', easing: EASE_IN },
+          { offset: at(TAKER_OUT[1]), transform: `translateY(${-off - 10}px)` },
+          { offset: 1, transform: `translateY(${-off - 10}px)` },
+        ],
+        timing
+      ));
+
+      for (const fingers of taker.fingerGroups) {
+        animations.push(fingers.animate(
+          [
+            { offset: 0, transform: 'scale(1, 1)' },
+            { offset: at(GRAB[0]), transform: 'scale(1, 1)', easing: 'ease-in-out' },
+            { offset: at(GRAB[1]), transform: 'scale(1, 0.68)' },
+            { offset: 1, transform: 'scale(1, 0.68)' },
+          ],
+          timing
+        ));
+      }
+      for (const thumb of taker.thumbGroups) {
+        animations.push(thumb.animate(
+          [
+            { offset: 0, transform: 'rotate(-38deg)' },
+            { offset: at(GRAB[0]), transform: 'rotate(-38deg)', easing: 'ease-in-out' },
+            { offset: at(GRAB[1]), transform: 'rotate(-4deg)' },
+            { offset: 1, transform: 'rotate(-4deg)' },
+          ],
+          timing
+        ));
+      }
+
+    }
+
+    // A timer rather than animation.finished: it also cleans up if the tab
+    // stops rendering. Paused runs (the preview page's scrubber) are kept.
+    const duration = reduced ? 1600 : TOTAL;
+    const cleanup = () => {
+      if (animations.some((a) => a.playState === 'paused')) return void setTimeout(cleanup, 500);
       host.remove();
       if (active === host) active = null;
-    }, total);
+    };
+    setTimeout(cleanup, duration + 100);
+    return animations; // handy for scrubbing in test/pages/animation-preview.html
   }
 
-  root.PurchaseHandsAnimation = { play, formatAmount, noteCount };
+  root.PurchaseHandsAnimation = { play, billCount };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
