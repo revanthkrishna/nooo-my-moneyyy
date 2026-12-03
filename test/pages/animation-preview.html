@@ -25,8 +25,13 @@
     document.getElementById('play').onclick = async () => {
       status.textContent = 'playing…';
       const t0 = performance.now();
-      await PurchaseHandsAnimation.play();
-      status.textContent = 'finished in ' + Math.round(performance.now() - t0) + ' ms';
+      const res = await PurchaseHandsAnimation.play();
+      status.textContent = res && res.ok
+        ? 'finished in ' + Math.round(performance.now() - t0) + ' ms'
+        : 'did not play: ' + (res && res.reason);
+    };
+    if (location.protocol === 'file:') {
+      status.textContent = 'Opened as a file, so the frames cannot be loaded. Run "npm run serve" and open http://127.0.0.1:8787/test/pages/animation-preview.html';
     };
     document.getElementById('dark').onclick = () => document.body.classList.toggle('dark');
   </script>

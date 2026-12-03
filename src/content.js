@@ -7,6 +7,12 @@
 (function () {
   'use strict';
 
+  // The popup injects this script into tabs that were open before the extension loaded.
+  // Skip if a live copy is already running here (a copy left from an older version has no runtime id).
+  const prev = globalThis.__purchaseHandsContent;
+  if (prev && prev.alive()) return;
+  globalThis.__purchaseHandsContent = { alive: () => !!(globalThis.chrome && chrome.runtime && chrome.runtime.id) };
+
   const TAG = '__purchaseHands';
   const PAGE_SIGNAL_TYPES = ['analytics_purchase', 'shopify_checkout'];
   const R = globalThis.PurchaseHandsRules;

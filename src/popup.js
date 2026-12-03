@@ -66,10 +66,20 @@ async function init() {
 
   $('test').addEventListener('click', async () => {
     $('test-error').hidden = true;
+    const celebrate = () => chrome.tabs.sendMessage(tab.id, { type: 'celebrate' }, { frameId: 0 });
     try {
-      await chrome.tabs.sendMessage(tab.id, { type: 'celebrate' }, { frameId: 0 });
+      await celebrate();
     } catch (e) {
-      $('test-error').hidden = false;
+      // Tabs opened before the extension was (re)loaded don't have its scripts yet: add them and retry.
+      try {
+        await chrome.scripting.executeScript({
+          target: { tabId: tab.id, frameIds: [0] },
+          files: ['src/rules.js', 'src/animation.js', 'src/content.js'],
+        });
+        await celebrate();
+      } catch (e2) {
+        $('test-error').hidden = false;
+      }
     }
   });
 

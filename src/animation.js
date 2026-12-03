@@ -5,7 +5,8 @@
    inside a closed shadow root, so nothing on the page can style or see it, and no page markup
    rules (CSP for images, Trusted Types) get in the way.
 
-   globalThis.PurchaseHandsAnimation.play() → Promise that resolves when it has finished (or skipped). */
+   globalThis.PurchaseHandsAnimation.play() → Promise of { ok: true } when it has finished,
+   or { ok: false, reason } if it could not play (the reason is also logged to the console). */
 (function (root) {
   'use strict';
 
@@ -68,16 +69,22 @@
     return { host, canvas, ctx: canvas.getContext('2d') };
   }
 
+  const skip = (reason) => {
+    if (root.console) root.console.warn('[purchase-hands] animation skipped:', reason);
+    return { ok: false, reason };
+  };
+
   async function play() {
     const doc = root.document;
-    if (!doc || !doc.documentElement || typeof root.createImageBitmap !== 'function') return;
+    if (!doc || !doc.documentElement) return skip('no document');
+    if (typeof root.createImageBitmap !== 'function') return skip('this browser cannot decode the frames');
     if (active) active.stop();
 
     let data;
     try {
       data = await load();
     } catch (e) {
-      return; // frames could not be loaded on this page: skip quietly
+      return skip('could not load the frames from ' + baseURL() + ' (' + (e && e.message) + ')');
     }
     const { meta, blobs } = data;
     const size = overlaySize(root.innerWidth);
@@ -94,7 +101,7 @@
       bitmaps.forEach((p) => p.then((b) => b && b.close && b.close()).catch(() => {}));
       bitmaps.clear();
       if (active && active.host === host) active = null;
-      resolveDone();
+      resolveDone({ ok: true });
     };
     active = { host, stop };
 

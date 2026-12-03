@@ -5,7 +5,8 @@
   "description": "Plays a little hand-to-hand money animation whenever you make a purchase online.",
   "permissions": [
     "storage",
-    "webRequest"
+    "webRequest",
+    "scripting"
   ],
   "host_permissions": [
     "<all_urls>"
