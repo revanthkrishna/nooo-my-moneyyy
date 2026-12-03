@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3D hand test</title>
+<style>
+  body { margin: 0; padding: 16px; background: #F4F1EA; font: 13px system-ui, sans-serif; color: #333; }
+  .grid { display: flex; flex-wrap: wrap; gap: 12px; }
+  figure { margin: 0; background: #fff; border-radius: 10px; overflow: hidden; }
+  figcaption { padding: 4px 10px 8px; }
+  canvas { display: block; }
+  body.bare { padding: 0; background: transparent; }
+  body.bare figure { border-radius: 0; background: transparent; }
+  body.bare figcaption { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "../node_modules/three/build/three.module.js",
+  "three/addons/": "../node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+
+const INK = 0x161616;
+const PAPER = 0xFFFDF7;
+const SIZE = 360;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(2);
+renderer.setSize(SIZE, SIZE);
+renderer.setClearColor(0xffffff, 0);
+let effect;
+function setInk(thickness) {
+  // Outline colour is linear RGB: 0.008 ≈ #161616 on screen.
+  effect = new OutlineEffect(renderer, { defaultThickness: thickness, defaultColor: [0.008, 0.008, 0.008] });
+}
+setInk(0.022);
+
+// Two-tone toon ramp: paper white, with one soft shadow band.
+const ramp = new THREE.DataTexture(new Uint8Array([214, 214, 214, 255, 255, 255, 255, 255]), 2, 1);
+ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
+ramp.needsUpdate = true;
+
+const scene = new THREE.Scene();
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-0.4, 1, 0.6);
+scene.add(sun);
+
+const cam = new THREE.OrthographicCamera(-0.13, 0.13, 0.13, -0.13, 0.01, 10);
+cam.position.set(0, 1, 0);
+cam.up.set(0, 0, -1);
+cam.lookAt(0, 0, 0);
+
+const gltf = await new GLTFLoader().loadAsync('../assets/hands/right.glb');
+const root = gltf.scene;
+// The model points its fingers down -Y with the back of the hand towards +X.
+// `base` turns it so the fingers point screen-right and the back of the hand faces the camera.
+// `holder` then takes the view: x = roll about the finger axis, y = turn in the screen plane, z = tilt.
+const base = new THREE.Group();
+base.rotation.z = Math.PI / 2;
+base.add(root);
+const holder = new THREE.Group();
+holder.add(base);
+scene.add(holder);
+
+const bones = {};
+root.traverse((o) => {
+  if (o.isBone || /finger|thumb|wrist/.test(o.name)) bones[o.name] = o;
+  if (o.isMesh) {
+    o.material = new THREE.MeshToonMaterial({ color: PAPER, gradientMap: ramp });
+    o.frustumCulled = false;
+  }
+});
+// The WebXR hand ships with every joint as a direct child of the armature.
+// Chain them (wrist → metacarpal → proximal → … → tip) so bending one joint carries the rest.
+root.updateMatrixWorld(true);
+for (const f of ['thumb', 'index-finger', 'middle-finger', 'ring-finger', 'pinky-finger']) {
+  const chain = f === 'thumb'
+    ? ['metacarpal', 'phalanx-proximal', 'phalanx-distal', 'tip']
+    : ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'];
+  let parent = bones.wrist;
+  for (const seg of chain) {
+    const b = bones[`${f}-${seg}`];
+    parent.attach(b);
+    parent = b;
+  }
+}
+const rest = {};
+for (const [n, b] of Object.entries(bones)) rest[n] = b.quaternion.clone();
+
+// Centre the hand in view.
+root.updateMatrixWorld(true);
+const box = new THREE.Box3().setFromObject(root);
+const c = box.getCenter(new THREE.Vector3());
+root.position.sub(c);
+
+const FINGERS = ['index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'];
+const SEG = ['phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal'];
+const deg = THREE.MathUtils.degToRad;
+
+/* pose: { fingers: [[p,i,d,spread] x4], thumb: [[x,y,z] metacarpal, [x,y,z] proximal, [x,y,z] distal], view: [rx, ry, rz] } */
+function setPose(pose) {
+  for (const [n, q] of Object.entries(rest)) bones[n].quaternion.copy(q);
+  const rot = (name, x = 0, y = 0, z = 0) => {
+    const b = bones[name];
+    if (!b) return;
+    b.quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(deg(x), deg(y), deg(z), 'XYZ')));
+  };
+  (pose.fingers || []).forEach((f, i) => {
+    const [p = 0, m = 0, d = 0, s = 0] = f;
+    rot(`${FINGERS[i]}-${SEG[0]}`, p, s, 0);
+    rot(`${FINGERS[i]}-${SEG[1]}`, m);
+    rot(`${FINGERS[i]}-${SEG[2]}`, d);
+  });
+  const T = ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal'];
+  (pose.thumb || []).forEach((r, i) => rot(T[i], ...r));
+  const [vx = 0, vy = 0, vz = 0] = pose.view || [];
+  holder.rotation.set(deg(vx), deg(vy), deg(vz));
+}
+
+/* ---------- Props: notes and a wallet, placed in the hand's own (model) space ---------- */
+const arm = bones.wrist.parent;
+const props = new THREE.Group();
+arm.add(props);
+const NOTE = 0xE4F5EA;
+const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: ramp });
+const at = (name) => arm.worldToLocal(bones[name].getWorldPosition(new THREE.Vector3()));
+
+// A box oriented by a basis: x = long side, y = thin side (normal), z = short side.
+function slab(w, t, h, color, basis, centre) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, t, h), toon(color));
+  m.matrixAutoUpdate = false;
+  const [x, y, z] = basis;
+  m.matrix.makeBasis(x, y, z).setPosition(centre);
+  props.add(m);
+  return m;
+}
+
+// Notes pressed flat between the thumb tip and a finger pad: the note's face is parallel
+// to the palm (normal = model X), centred at the contact, sticking out along `out`.
+function notesAtThumb(out, count = 3, reach = 0.04) {
+  const n = new THREE.Vector3(1, 0, 0);
+  const x = out.clone().sub(n.clone().multiplyScalar(out.dot(n))).normalize();
+  const mid = at('thumb-tip').add(new THREE.Vector3(0.006, 0, 0));
+  for (let i = 0; i < count; i++) {
+    const fan = (i - (count - 1) / 2) * 0.07;
+    const xi = x.clone().applyAxisAngle(n, fan);
+    const zi = new THREE.Vector3().crossVectors(xi, n).normalize();
+    const c = mid.clone().add(xi.clone().multiplyScalar(reach)).add(n.clone().multiplyScalar((i - (count - 1) / 2) * 0.0016));
+    note(xi, n, zi, c);
+  }
+}
+
+// A banknote: an ink-coloured card with a slightly smaller mint face on both sides,
+// which reads as a mint note with a black border from either side.
+function note(x, n, z, c, w = 0.11, h = 0.05) {
+  slab(w, 0.0008, h, INK, [x, n, z], c);
+  for (const s of [1, -1]) {
+    slab(w - 0.005, 0.0004, h - 0.005, NOTE, [x, n, z], c.clone().add(n.clone().multiplyScalar(s * 0.0006)));
+  }
+}
+
+// Wallet lying on the palm (model axes: fingers −Y, index side −Z, back of hand +X).
+function walletOnPalm(notes = 3) {
+  const palm = at('middle-finger-metacarpal').lerp(at('middle-finger-phalanx-proximal'), 0.55);
+  const c = palm.clone().add(new THREE.Vector3(-0.024, 0.012, -0.004));
+  const X = new THREE.Vector3(0, 0, 1), N = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 1, 0);
+  slab(0.1, 0.018, 0.078, INK, [X, N, Z], c);
+  // Notes tucked in the wallet, poking out of its index-side edge.
+  for (let i = 0; i < notes; i++) {
+    const nc = c.clone().add(new THREE.Vector3(-0.0105 - i * 0.0016, 0.002 * i, -0.022 - i * 0.004));
+    const nx = new THREE.Vector3(0, 0, 1).applyAxisAngle(N, 0.06 * (i - 1));
+    note(nx, N, new THREE.Vector3().crossVectors(nx, N), nc, 0.1, 0.05);
+  }
+}
+
+function setProps(spec) {
+  props.clear();
+  if (!spec) return;
+  arm.updateMatrixWorld(true);
+  const fwd = new THREE.Vector3(0, -1, 0);
+  const n = typeof spec === 'object' ? spec.notes : 0;
+  const kind = typeof spec === 'object' ? spec.kind : spec;
+  if (kind === 'pinch') notesAtThumb(fwd, n || 1, 0.05);
+  if (kind === 'grasp') notesAtThumb(new THREE.Vector3(0, -0.4, -1).normalize(), n || 3, 0.02);
+  if (spec === 'wallet') walletOnPalm(3);
+}
+
+// Frame the posed hand (and its props) in the square view with some margin.
+function fit(pad = 0.12) {
+  holder.updateMatrixWorld(true);
+  const pts = Object.values(bones).map((b) => b.getWorldPosition(new THREE.Vector3()));
+  const b2 = new THREE.Box3().setFromPoints(pts);
+  if (props.children.length) b2.union(new THREE.Box3().setFromObject(props));
+  const ctr = b2.getCenter(new THREE.Vector3());
+  const size = b2.getSize(new THREE.Vector3());
+  const half = Math.max(size.x, size.z) / 2 + 0.03 + pad * 0.1;
+  cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
+  cam.position.set(ctr.x, 1, ctr.z);
+  cam.lookAt(ctr.x, 0, ctr.z);
+  cam.updateProjectionMatrix();
+}
+
+function render(pose, label) {
+  setPose(pose);
+  setProps(pose.props);
+  if (pose.fit !== false) fit();
+  renderer.setRenderTarget(null);
+  renderer.clear(true, true, true);
+  effect.render(scene, cam);
+  const out = document.createElement('canvas');
+  out.width = out.height = SIZE * 2;
+  out.style.width = out.style.height = SIZE + 'px';
+  out.getContext('2d').drawImage(renderer.domElement, 0, 0);
+  const fig = document.createElement('figure');
+  fig.append(out);
+  const cap = document.createElement('figcaption');
+  cap.textContent = label;
+  fig.append(cap);
+  document.getElementById('grid').append(fig);
+  return out;
+}
+
+window.H = { THREE, bones, rest, setPose, setProps, render, holder, cam, scene, setInk, fit, at };
+/* Finds thumb angles (and optionally index curl) that put the thumb tip on `target()`.
+   A simple multi-start coordinate search — plenty for 8–11 joint angles. */
+function solveThumb(fingers, target, { index = false, starts = 30 } = {}) {
+  const lim = [[-60, 60], [-60, 60], [-60, 60], [-50, 30], [-30, 50], [-30, 30], [-30, 30], [-30, 60]];
+  if (index) lim.push([-70, 0], [-80, 0], [-60, 0]);
+  const mk = (v) => ({
+    fingers: index ? [[v[8], v[9], v[10], fingers[0][3] || 0], ...fingers.slice(1)] : fingers,
+    thumb: [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], 0]],
+  });
+  const cost = (v) => {
+    setPose(mk(v));
+    let pen = 0;
+    v.forEach((x, i) => { pen += Math.max(0, lim[i][0] - x, x - lim[i][1]) * 0.002; });
+    return at('thumb-tip').distanceTo(target()) + pen;
+  };
+  let best = null;
+  for (let s = 0; s < starts; s++) {
+    let v = lim.map(([a, b]) => a + Math.random() * (b - a));
+    let c = cost(v);
+    for (let step = 16; step > 0.25;) {
+      let imp = false;
+      for (let i = 0; i < v.length; i++) for (const d of [step, -step]) {
+        const w = v.slice(); w[i] += d;
+        const cc = cost(w);
+        if (cc < c) { c = cc; v = w; imp = true; }
+      }
+      if (!imp) step /= 2;
+    }
+    if (!best || c < best.c) best = { c, v };
+  }
+  const pose = mk(best.v.map(Math.round));
+  return { pose, mm: +(best.c * 1000).toFixed(1) };
+}
+window.solveThumb = solveThumb;
+window.V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/* Key poses. Angles in degrees: fingers = [proximal, middle, tip, spread] for index→pinky,
+   thumb = [metacarpal xyz, proximal xyz, tip xyz]. The thumb angles of the grips were found with
+   solveThumb() so the thumb tip really touches the finger / note / wallet. */
+const POSES = {
+  takerRelaxed: { label: 'Taking hand · arrives', view: [180, 0, 0],
+    fingers: [[-24, -28, -14, 4], [-26, -30, -16, 0], [-30, -34, -18, -4], [-34, -38, -20, -8]], thumb: [[6, -4, 0], [0, 6, 0], [0, 10, 0]] },
+  takerOpen: { label: 'Taking hand · open to receive', view: [180, 0, 0],
+    fingers: [[-6, -8, -4, 12], [-4, -6, -4, 3], [-6, -8, -4, -6], [-10, -10, -6, -16]], thumb: [[16, -10, 0], [6, 0, 0], [0, 0, 0]] },
+  takerGrasp: { label: 'Taking hand · grasps the notes', view: [180, 0, 0], props: { kind: 'grasp', notes: 3 },
+    fingers: [[-50, -62, -36, 0], [-56, -70, -42, 0], [-62, -76, -46, -3], [-68, -80, -50, -6]], thumb: [[-34, 4, -24], [-12, 5, 30], [-9, -7, 0]] },
+  giverReach: { label: 'Top hand · reaching', view: [0, 0, 0],
+    fingers: [[-14, -18, -10, 4], [-34, -44, -28, 0], [-46, -58, -34, -3], [-56, -66, -40, -6]], thumb: [[6, 8, 0], [0, 6, 0], [0, 6, 0]] },
+  giverPinch: { label: 'Top hand · pinches the notes', view: [0, 0, 0], props: { kind: 'pinch', notes: 3 },
+    fingers: [[-62, -68, -39, 2], [-44, -58, -36, 0], [-54, -68, -40, -3], [-62, -74, -46, -6]], thumb: [[-19, 35, -40], [-10, -23, 24], [-12, -10, 0]] },
+  giverRelease: { label: 'Top hand · lets go', view: [0, 0, 0],
+    fingers: [[-6, -8, -4, 8], [-14, -18, -10, 2], [-20, -24, -14, -4], [-26, -30, -18, -10]], thumb: [[14, -6, 0], [4, 0, 0], [0, 0, 0]] },
+  wallet: { label: 'Bottom hand · holds the wallet', view: [180, 0, 0], props: 'wallet',
+    fingers: [[-58, -72, -46, 0], [-60, -74, -48, 0], [-62, -76, -50, -3], [-64, -78, -52, -6]], thumb: [[-8, -18, 19], [30, 50, -30], [30, 60, 0]] },
+};
+window.POSES = POSES;
+
+window.P = Object.assign({}, POSES, window.P || {});
+window.show = (keys) => {
+  document.getElementById('grid').innerHTML = '';
+  keys.forEach((k) => render(window.P[k], k));
+  return 'ok';
+};
+window.dispatchEvent(new Event('hands-ready'));
+
+const params = new URLSearchParams(location.search);
+// ?sheet — every key pose with its label. ?only=<key> — one pose, no caption (for exporting).
+if (params.has('sheet')) {
+  for (const [k, p] of Object.entries(POSES)) render(p, p.label);
+}
+if (params.has('only')) {
+  const k = params.get('only');
+  render(POSES[k], '');
+  document.body.classList.add('bare');
+}
+document.title = document.title + ' · ready';
+if (params.has('debug')) {
+  render({}, 'rest · back');
+  render({ view: [180, 0, 0] }, 'rest · palm');
+  render({ fingers: [[-50, -50, -30], [-50, -50, -30], [-50, -50, -30], [-50, -50, -30]], view: [90, 0, 0] }, 'curl x −  · side');
+  render({ fingers: [[30], [30], [30], [30]], view: [90, 0, 0] }, 'curl x + · side');
+  render({ fingers: [[0, 0, 0, 15], [0, 0, 0, 15]] }, 'spread y +15 (index, middle)');
+  render({ thumb: [[20, 0, 0]] }, 'thumb meta x +20');
+  render({ thumb: [[0, 20, 0]] }, 'thumb meta y +20');
+  render({ thumb: [[0, 0, 20]] }, 'thumb meta z +20');
+}
+</script>
+</body>
+</html>
