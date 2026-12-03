@@ -1,267 +1,159 @@
-/*
- * The checkout animation (see the storyboard in design/).
- *
- *   1. A mint circle peeks in from the top-right corner.
- *   2. The taking hand arrives from the left and opens to receive.
- *   3. The giving hands arrive from the right: one holds a wallet, the other
- *      pinches notes out of it, one dip per note (1–4, by the amount).
- *   4. It carries the notes over; the taker closes on them; the giver lets go.
- *   5. Everyone leaves and the circle shrinks back into the corner.
- *
- * GSAP drives a plain state object on one timeline; every tick the scene is
- * redrawn from that state with the procedural hand rig (src/art/), so fingers
- * bend through real in-between poses. Rendered in a closed shadow root, never
- * blocks clicks, removes itself. ~3 s for 4 notes, less for fewer.
- *
- * globalThis.PurchaseHandsAnimation.play({ amount }) → { timeline, done }
- */
+/* Purchase Hands: plays the hand-off animation in the top-right corner.
+
+   The animation is pre-rendered from the 3D scene in design/hand3d/ (see scripts/render-frames.mjs)
+   into WebP frames under src/anim/. Here we only fetch those frames and draw them onto a canvas
+   inside a closed shadow root, so nothing on the page can style or see it, and no page markup
+   rules (CSP for images, Trusted Types) get in the way.
+
+   globalThis.PurchaseHandsAnimation.play() → Promise that resolves when it has finished (or skipped). */
 (function (root) {
   'use strict';
 
-  const SC = root.PurchaseHandsScene;
-  const MAX_NOTES = 4;
+  const MIN_SIZE = 220; // CSS px of the square overlay
+  const MAX_SIZE = 340;
 
-  // $1–9 → 1 note, $10–99 → 2, $100–999 → 3, $1000+ → 4; unknown → 2.
-  function noteCount(amount) {
-    if (!(amount > 0)) return 2;
-    return Math.max(1, Math.min(MAX_NOTES, Math.floor(Math.log10(amount)) + 1));
+  // Where the frames live: the extension package, or next to this script on a test page.
+  const scriptSrc = root.document && root.document.currentScript && root.document.currentScript.src;
+  function baseURL() {
+    if (root.chrome && root.chrome.runtime && typeof root.chrome.runtime.getURL === 'function') {
+      return root.chrome.runtime.getURL('src/anim/');
+    }
+    if (scriptSrc) return new URL('anim/', scriptSrc).href;
+    return 'src/anim/';
   }
 
-  // Key positions (scene coordinates, see src/art/scene.js).
-  const GIVER_START = { x: 690, y: 110, angle: -6 };
-  const GIVER_READY = { x: 512, y: 178, angle: -30 };
-  const WALLET_SLOT = { x: 506, y: 214, angle: -40 };
-  const GIVER_LIFT = { x: 502, y: 190, angle: -34 };
-  const GIVER_GONE = { x: 720, y: 40, angle: -20 };
-
-  /** Fresh animation state: every value the timeline tweens. */
-  function initialState(n) {
-    return {
-      circle: 0,
-      taker: { dx: -280, dy: 16, rot: -4, open: 0, grasp: 0 },
-      wallet: { dx: 290, dy: 6, tilt: 6, inside: n + 1 },
-      giver: { x: GIVER_START.x, y: GIVER_START.y, angle: GIVER_START.angle, pinch: 0, release: 0, show: 0 },
-      notes: { count: 0, holder: 'giver', sway: 0, toTaker: 0 },
-    };
+  /** Overlay size in CSS px for a viewport width: about a quarter of the width, within limits. */
+  function overlaySize(vw) {
+    return Math.round(Math.max(MIN_SIZE, Math.min(MAX_SIZE, (vw || 1280) * 0.24)));
   }
 
-  /** Turn the tweened numbers into a scene() state. */
-  function toScene(s) {
-    const t = s.taker;
-    const takerPose =
-      t.grasp > 0
-        ? { from: 'taker.open', to: 'taker.grasp', t: t.grasp }
-        : { from: 'taker.relaxed', to: 'taker.open', t: t.open };
-    const taker = { dx: t.dx, dy: t.dy, rot: t.rot, pose: takerPose };
-    if (t.grasp <= 0 && t.open > 0 && t.open < 1) {
-      // Fingers open one after another, index first (overlapping action).
-      const P = root.PurchaseHandsPoses.taker;
-      const mixed = SC.mix(P.relaxed, P.open, Math.min(1, t.open));
-      mixed.curl = P.relaxed.curl.map((c, i) => {
-        const k = Math.max(0, Math.min(1, t.open * 1.4 - i * 0.13));
-        return c + (P.open.curl[i] - c) * k;
-      });
-      taker.pose = mixed;
-    }
-
-    const w = s.wallet;
-    const wallet = { dx: w.dx, dy: w.dy, tilt: w.tilt, inside: Math.max(0, Math.round(w.inside)) };
-
-    const g = s.giver;
-    const giverPose =
-      g.release > 0
-        ? { from: 'giver.pinch', to: 'giver.release', t: g.release }
-        : { from: 'giver.ready', to: 'giver.pinch', t: g.pinch };
-    const giver = g.show ? { at: [g.x, g.y], angle: g.angle, pose: giverPose } : null;
-
-    let notes = null;
-    const count = Math.round(s.notes.count);
-    if (count > 0 && giver) {
-      // Hanging from the pinch, blending into the taker's palm during hand-off.
-      const from = SC.giverNotesSpot(giver);
-      const to = SC.takerNotesSpot(taker);
-      const k = s.notes.toTaker;
-      notes = {
-        count,
-        holder: s.notes.holder,
-        x: from.x + (to.x - from.x) * k,
-        y: from.y + (to.y - from.y) * k,
-        rot: from.rot + (to.rot - from.rot) * k + s.notes.sway,
-      };
-    } else if (count > 0) {
-      const to = SC.takerNotesSpot(taker);
-      notes = { count, holder: 'taker', x: to.x, y: to.y, rot: to.rot + s.notes.sway };
-    }
-
-    return { circle: s.circle, taker, wallet, giver, notes };
+  /** Which frame to show `ms` after the start, or -1 once the animation is over. */
+  function frameAt(ms, meta) {
+    const i = Math.floor((ms / 1000) * meta.fps);
+    return i >= meta.count ? -1 : Math.max(0, i);
   }
 
-  /** Build the timeline. Each phase starts relative to the previous one. */
-  function buildTimeline(s, n, onUpdate) {
-    const gsap = root.gsap;
-    const tl = gsap.timeline({ paused: true, onUpdate });
-    const G = s.giver;
+  const frameName = (i) => 'frames/' + String(i).padStart(3, '0') + '.webp';
 
-    // 1. Circle peeks in.
-    tl.to(s, { circle: 1, duration: 0.3, ease: 'back.out(1.6)' }, 0);
-
-    // 2. Taking hand arrives on a slight upward arc, then opens (fingers trail).
-    tl.to(s.taker, { dx: 0, duration: 0.36, ease: 'power3.out' }, 0.16);
-    tl.to(s.taker, { dy: 0, rot: 0, duration: 0.42, ease: 'sine.out' }, 0.16);
-    tl.to(s.taker, { open: 1, duration: 0.26, ease: 'back.out(1.8)' }, 0.42);
-
-    // 3. Giving hands arrive: wallet first, top hand just after.
-    tl.to(s.wallet, { dx: 0, dy: 0, duration: 0.36, ease: 'power3.out' }, 0.5);
-    tl.to(s.wallet, { tilt: -5, duration: 0.14, ease: 'sine.out' }, 0.8);
-    tl.to(s.wallet, { tilt: 0, duration: 0.2, ease: 'sine.inOut' }, 0.94);
-    tl.set(G, { show: 1 }, 0.56);
-    tl.to(G, { x: GIVER_READY.x, y: GIVER_READY.y, angle: GIVER_READY.angle, duration: 0.36, ease: 'power3.out' }, 0.58);
-
-    // 4. Pinch notes out of the wallet, one dip per note.
-    let t = 0.9;
-    for (let i = 0; i < n; i++) {
-      const first = i === 0;
-      if (first) {
-        // anticipation: a small lift before the first dip
-        tl.to(G, { y: GIVER_READY.y - 8, duration: 0.06, ease: 'sine.out' }, t);
-        t += 0.06;
-      } else {
-        // loosen the grip a little to take the next note
-        tl.to(G, { pinch: 0.55, duration: 0.05, ease: 'sine.out' }, t);
-        t += 0.03;
-      }
-      tl.to(G, { x: WALLET_SLOT.x, y: WALLET_SLOT.y, angle: WALLET_SLOT.angle, duration: first ? 0.11 : 0.07, ease: 'power2.in' }, t);
-      t += first ? 0.11 : 0.07;
-      tl.to(G, { pinch: 1, duration: 0.05, ease: 'power2.out' }, t);
-      tl.set(s.notes, { count: i + 1 }, t + 0.025);
-      tl.set(s.wallet, { inside: n - i }, t + 0.025);
-      t += 0.05;
-      tl.to(G, { x: GIVER_LIFT.x, y: GIVER_LIFT.y - i * 3, angle: GIVER_LIFT.angle, duration: 0.08, ease: 'power2.out' }, t);
-      tl.to(s.notes, { sway: i % 2 ? -5 : 5, duration: 0.08, ease: 'sine.out' }, t);
-      t += 0.08;
-    }
-
-    // 5. Carry the stack over to the open palm on an arc; notes swing behind.
-    // The giver lands where its notes sit exactly in the taker's palm.
-    const handoff = SC.giverNotesSpot({ pose: 'giver.pinch', at: [0, 0], angle: -10 });
-    const palm = SC.takerNotesSpot({});
-    const HANDOFF = { x: palm.x - handoff.x, y: palm.y - handoff.y, angle: -10 };
-    tl.to(G, { keyframes: { x: [GIVER_LIFT.x, 440, HANDOFF.x], y: [GIVER_LIFT.y - (n - 1) * 3, 118, HANDOFF.y], ease: 'none' }, duration: 0.28, ease: 'power1.inOut' }, t);
-    tl.to(G, { angle: HANDOFF.angle, duration: 0.28, ease: 'power1.inOut' }, t);
-    tl.to(s.notes, { keyframes: { sway: [n % 2 ? 5 : -5, -9, 4, 0] }, duration: 0.32, ease: 'sine.inOut' }, t);
-    tl.to(s.wallet, { dx: 14, duration: 0.28, ease: 'sine.inOut' }, t);
-    t += 0.28;
-
-    // 6. Hand-off: taker closes on the notes, giver lets go a beat later.
-    tl.to(s.taker, { grasp: 1, duration: 0.15, ease: 'power2.inOut' }, t);
-    tl.set(s.notes, { holder: 'taker' }, t + 0.05);
-    tl.to(s.notes, { toTaker: 1, duration: 0.12, ease: 'power2.out' }, t);
-    tl.to(G, { release: 1, duration: 0.14, ease: 'power2.out' }, t + 0.06);
-    tl.to(G, { x: HANDOFF.x + 28, y: HANDOFF.y - 34, angle: -16, duration: 0.2, ease: 'power2.out' }, t + 0.08);
-    // a tiny tug as the notes change hands
-    tl.to(s.taker, { dx: -5, duration: 0.07, ease: 'sine.out' }, t + 0.12);
-    tl.to(s.taker, { dx: 0, duration: 0.08, ease: 'sine.in' }, t + 0.19);
-    t += 0.24;
-
-    // 7. Everyone leaves the way they came, staggered.
-    tl.to(s.taker, { dx: -320, dy: 10, duration: 0.36, ease: 'power2.in' }, t);
-    tl.to(s.wallet, { dx: 320, duration: 0.34, ease: 'power2.in' }, t + 0.05);
-    tl.to(G, { x: GIVER_GONE.x, y: GIVER_GONE.y, angle: GIVER_GONE.angle, duration: 0.34, ease: 'power2.in' }, t + 0.1);
-    t += 0.28;
-
-    // 8. Circle shrinks back into the corner.
-    tl.to(s, { circle: 0, duration: 0.26, ease: 'back.in(1.4)' }, t);
-    return tl;
+  let cache = null; // { meta, blobs } — fetched once per page, only when a purchase happens
+  async function load() {
+    if (cache) return cache;
+    const base = baseURL();
+    const meta = await (await fetch(base + 'anim.json')).json();
+    const blobs = await Promise.all(
+      Array.from({ length: meta.count }, (_, i) => fetch(base + frameName(i)).then((r) => {
+        if (!r.ok) throw new Error('frame ' + i + ': ' + r.status);
+        return r.blob();
+      })),
+    );
+    cache = { meta, blobs };
+    return cache;
   }
 
   let active = null;
-  let ttPolicy = null;
 
-  // Pages that enforce Trusted Types reject plain strings in innerHTML. The
-  // markup is our own SVG (no user input), so pass it through a policy there.
-  function setHTML(el, markup) {
-    try {
-      el.innerHTML = markup;
-      return;
-    } catch (e) {
-      if (!root.trustedTypes) throw e;
-    }
-    if (!ttPolicy) ttPolicy = root.trustedTypes.createPolicy('purchase-hands', { createHTML: (x) => x });
-    el.innerHTML = ttPolicy.createHTML(markup);
-  }
-
-  function play(opts) {
-    opts = opts || {};
-    const doc = root.document;
-    if (!doc || !doc.documentElement || !root.gsap || !SC) return null;
-    if (active) active.stop();
-
-    const n = noteCount(opts.amount);
-    const s = initialState(n);
-
-    // Size: the circle's radius is about 18% of the viewport width.
-    const vw = root.innerWidth || 1280;
-    const k = Math.max(0.7, Math.min(1.5, (vw * 0.18) / SC.CIRCLE.r));
+  function makeOverlay(doc, size, px) {
     const host = doc.createElement('purchase-hands-overlay');
     host.style.cssText =
-      `all: initial; position: fixed; top: 0; right: 0; width: ${Math.round(SC.W * k)}px; height: ${Math.round(SC.H * k)}px;` +
+      `all: initial; position: fixed; top: 0; right: 0; width: ${size}px; height: ${size}px;` +
       'z-index: 2147483647; pointer-events: none; contain: strict;';
     host.setAttribute('aria-hidden', 'true');
     const shadow = host.attachShadow({ mode: 'closed' });
-    const stage = doc.createElement('div');
-    stage.style.cssText = `width: ${SC.W}px; height: ${SC.H}px; transform: scale(${k}); transform-origin: 0 0;`;
-    shadow.appendChild(stage);
+    const canvas = doc.createElement('canvas');
+    canvas.width = px;
+    canvas.height = px;
+    canvas.style.cssText = `display: block; width: ${size}px; height: ${size}px;`;
+    shadow.appendChild(canvas);
     doc.documentElement.appendChild(host);
+    return { host, canvas, ctx: canvas.getContext('2d') };
+  }
 
-    const draw = () => setHTML(stage, SC.scene(toScene(s), { page: false, id: 'ph' }));
+  async function play() {
+    const doc = root.document;
+    if (!doc || !doc.documentElement || typeof root.createImageBitmap !== 'function') return;
+    if (active) active.stop();
 
-    const reduced = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    let tl;
+    let data;
     try {
-      if (reduced) {
-        // No motion: show the hand-off moment briefly, fading in and out.
-        setHTML(stage, SC.scene(handoffStill(n), { page: false, id: 'ph' }));
-        tl = root.gsap.timeline({ paused: true });
-        tl.fromTo(stage, { opacity: 0 }, { opacity: 1, duration: 0.25 }).to(stage, { opacity: 0, duration: 0.35 }, '+=1.1');
-      } else {
-        tl = buildTimeline(s, n, draw);
-        draw();
-      }
+      data = await load();
     } catch (e) {
-      // This page won't let us draw (strict Trusted Types policy): skip quietly.
-      host.remove();
-      return null;
+      return; // frames could not be loaded on this page: skip quietly
     }
+    const { meta, blobs } = data;
+    const size = overlaySize(root.innerWidth);
+    const { host, canvas, ctx } = makeOverlay(doc, size, meta.size);
 
+    let stopped = false;
     let resolveDone;
     const done = new Promise((r) => (resolveDone = r));
+    const bitmaps = new Map();
     const stop = () => {
-      tl.kill();
+      if (stopped) return;
+      stopped = true;
       host.remove();
+      bitmaps.forEach((p) => p.then((b) => b && b.close && b.close()).catch(() => {}));
+      bitmaps.clear();
       if (active && active.host === host) active = null;
       resolveDone();
     };
-    tl.eventCallback('onComplete', stop);
-    // Safety net if the tab stops rendering frames.
-    setTimeout(() => {
-      if (!tl.paused()) stop();
-    }, (tl.duration() + 2) * 1000);
     active = { host, stop };
-    tl.play();
-    return { timeline: tl, done, draw };
-  }
 
-  /** The hand-off moment as a still, for reduced motion. */
-  function handoffStill(n) {
-    const palm = SC.takerNotesSpot({});
-    return {
-      circle: 1,
-      taker: { pose: 'taker.grasp' },
-      wallet: { inside: 1, dx: 14 },
-      giver: { pose: 'giver.release', at: [palm.x + 40, palm.y - 70], angle: -16 },
-      notes: { count: n, holder: 'taker', x: palm.x, y: palm.y, rot: palm.rot },
+    // Decode a few frames ahead; drop the ones already shown.
+    const get = (i) => {
+      if (!bitmaps.has(i)) bitmaps.set(i, root.createImageBitmap(blobs[i]).catch(() => null));
+      return bitmaps.get(i);
     };
+    const draw = async (i) => {
+      const bmp = await get(i);
+      if (stopped || !bmp) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    };
+
+    const reduced = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    // Safety net in case the tab stops giving us animation frames.
+    setTimeout(stop, (meta.duration + 3) * 1000);
+
+    if (reduced) {
+      // No motion: the hand-off moment as a still, fading in and out.
+      canvas.style.opacity = '0';
+      canvas.style.transition = 'opacity 250ms ease-out';
+      await draw(meta.stillFrame);
+      root.requestAnimationFrame(() => { canvas.style.opacity = '1'; });
+      setTimeout(() => {
+        canvas.style.transition = 'opacity 350ms ease-in';
+        canvas.style.opacity = '0';
+      }, 1350);
+      setTimeout(stop, 1750);
+      return done;
+    }
+
+    for (let i = 0; i < 6; i++) get(i);
+    await get(0);
+    let t0 = null;
+    let shown = -1;
+    const tick = (now) => {
+      if (stopped) return;
+      if (t0 === null) t0 = now;
+      const i = frameAt(now - t0, meta);
+      if (i < 0) return stop();
+      if (i !== shown) {
+        shown = i;
+        draw(i);
+        for (let k = 1; k <= 6 && i + k < meta.count; k++) get(i + k);
+        for (const j of bitmaps.keys()) {
+          if (j < i - 1) {
+            bitmaps.get(j).then((b) => b && b.close && b.close());
+            bitmaps.delete(j);
+          }
+        }
+      }
+      root.requestAnimationFrame(tick);
+    };
+    root.requestAnimationFrame(tick);
+    return done;
   }
 
-  root.PurchaseHandsAnimation = { play, noteCount, initialState, toScene, buildTimeline };
+  root.PurchaseHandsAnimation = { play, frameAt, overlaySize };
+  if (typeof module !== 'undefined' && module.exports) module.exports = root.PurchaseHandsAnimation;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

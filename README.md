@@ -2,7 +2,7 @@
 
 A Chrome extension that plays a short animation whenever you make a purchase online.
 
-A mint circle peeks in from the top-right corner of the page. Inside it, a hand reaches in from the left and opens to receive. Two hands come in from the right: one holds a wallet, the other pinches notes out of it one at a time, carries them over and hands them off. Then everyone leaves and the circle shrinks away, all in under 3 seconds. The number of notes grows with the amount: 1 note under $10, up to 4 at $1,000 or more.
+A mint circle peeks in from the top-right corner of the page. Seen as if you were standing at a counter: the other person's hand comes down from the top and opens palm-up; your hand comes up from the bottom holding three notes and lays them on their fingers; their thumb closes on the notes, you let go, and both hands leave the way they came. Then the circle shrinks away, all in 2.7 seconds.
 
 ## Try it
 
@@ -54,12 +54,11 @@ All detection runs locally. Nothing is sent anywhere, and requests are only obse
 | `src/background.js` | Service worker. Collects signals per tab, decides, removes duplicates, keeps history |
 | `src/page-hook.js` | Runs in the page's own JS world. Watches `dataLayer` and `Shopify.checkout` |
 | `src/content.js` | Relays page-hook signals, scans page text, plays the animation |
-| `src/animation.js` | The animation: one GSAP timeline tweening the scene's numbers, redrawn every frame. Shadow DOM, never blocks clicks, respects reduced motion |
-| `src/art/rig.js` | Procedural ink-style hands: each hand is drawn from a few numbers (finger curl, spread, thumb angle), so every in-between frame is a real hand |
-| `src/art/poses.js` | The key poses (taker relaxed/open/grasp, top hand ready/pinch/release, wallet hand) |
-| `src/art/scene.js` | Lays out the circle, hands, wallet and notes; shared by the extension and the storyboard |
-| `src/vendor/gsap.min.js` | GSAP 3.15 (free under GreenSock's standard licence), copied from `node_modules` with `npm run vendor` |
-| `design/` | Storyboard source: `frames.js` (the 10 key states), `storyboard.html` and `poses.html` previews, `build-storyboard.js` exports SVGs |
+| `src/animation.js` | Plays the pre-rendered frames on a canvas in a closed shadow root. Never blocks clicks; with reduced motion it shows one still |
+| `src/anim/` | The rendered animation: `frames/000.webp` … (24 fps, 640 px) and `anim.json`. Generated, don't edit by hand |
+| `design/hand3d/` | The animation's source: a 3D scene rendered in ink style. `rig.js` (posable hand), `anim.js` (poses, layout, timing, collision check), `ink.js` (outline + inner lines), `anim.html` (scrub it) |
+| `assets/hands/` | The 3D hand model (WebXR generic hand, MIT licence) |
+| `scripts/render-frames.mjs` | Renders `design/hand3d/anim.html` into `src/anim/` with your local Chrome (`npm run render`) |
 | `src/popup.*` | Testing panel: test button and recent detections |
 | `test/` | Node unit tests (`npm test`) and test pages |
 
@@ -71,21 +70,19 @@ npm test
 
 After editing, click the reload icon on the extension's card in `chrome://extensions`, then reload the page you're testing. To see the extension's decisions, open the service worker console from that card. It logs each signal, and whether it decided on a purchase, with a `[purchase-hands]` prefix.
 
-To work on the animation, open <http://127.0.0.1:8787/test/pages/animation-preview.html> from the test server. It has a speed control and a scrubber that pauses at any moment.
+### Working on the animation
 
-### Design
+The animation is a small 3D scene (two right hands, three notes, a 45° camera) drawn as white fills with black ink lines. The extension doesn't run 3D: it plays frames rendered ahead of time, which keeps it light on every site.
 
-The storyboard for review lives on a Claude design canvas (one frame per state, plus the key hand poses). Its source is in `design/`:
+1. Start the test server (`npm run serve`) and open <http://127.0.0.1:8787/design/hand3d/anim.html>. Scrub with the slider, or add `?strip=300,900,1450` for a row of stills.
+2. Change poses, timing or layout in `design/hand3d/anim.js`. In the page's console, `A.anim.overlaps(t)` lists any part of a hand that sinks into the notes at time `t` (it should always be empty).
+3. Run `npm run render` to write new frames to `src/anim/`, then reload the extension.
 
-- <http://127.0.0.1:8787/design/storyboard.html> previews all frames (`?f=5,6&big=1` for a closer look).
-- <http://127.0.0.1:8787/design/poses.html> shows the key hand poses.
-- `node design/build-storyboard.js` exports the frames as SVG into `design/out/`.
-
-Change a pose in `src/art/poses.js` and both the storyboard and the extension pick it up.
+<http://127.0.0.1:8787/test/pages/animation-preview.html> plays the overlay exactly as the extension does. The older pose experiments are in `design/hand3d.html`.
 
 ### Animation skills
 
 `.claude/skills/` holds the animation skills used to build this, so Claude sessions in this repo load them automatically:
 
-- From [greensock/gsap-skills](https://github.com/greensock/gsap-skills) (MIT): `gsap-core`, `gsap-timeline`, `gsap-plugins`, `gsap-performance`.
+- From [greensock/gsap-skills](https://github.com/greensock/gsap-skills) (MIT): `gsap-core`, `gsap-timeline`, `gsap-plugins`, `gsap-performance` (used for the earlier 2D version).
 - From [dylantarre/animation-principles](https://github.com/dylantarre/animation-principles) (MIT): `animator-traditional`, `anticipation-payoff`, `naturalistic-motion`.

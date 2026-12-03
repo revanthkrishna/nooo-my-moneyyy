@@ -11,9 +11,6 @@ const SIGNAL_LABELS = {
   order_number: 'order number',
 };
 
-// Amounts chosen to show 1, 2, 3 and 4 bills.
-const TEST_AMOUNTS = [4.99, 42.5, 249, 1299];
-
 const $ = (id) => document.getElementById(id);
 
 function formatAmount(amount, currency) {
@@ -63,17 +60,14 @@ function renderHistory(history) {
   }
 }
 
-let nextTest = 0;
-
 async function init() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const { history } = await chrome.storage.local.get({ history: [] });
 
   $('test').addEventListener('click', async () => {
     $('test-error').hidden = true;
-    const amount = TEST_AMOUNTS[nextTest++ % TEST_AMOUNTS.length];
     try {
-      await chrome.tabs.sendMessage(tab.id, { type: 'celebrate', amount }, { frameId: 0 });
+      await chrome.tabs.sendMessage(tab.id, { type: 'celebrate' }, { frameId: 0 });
     } catch (e) {
       $('test-error').hidden = false;
     }

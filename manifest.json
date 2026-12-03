@@ -3,26 +3,33 @@
   "name": "Purchase Hands",
   "version": "0.1.0",
   "description": "Plays a little hand-to-hand money animation whenever you make a purchase online.",
-  "permissions": ["storage", "webRequest"],
-  "host_permissions": ["<all_urls>"],
+  "permissions": [
+    "storage",
+    "webRequest"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
   "background": {
     "service_worker": "src/background.js"
   },
   "content_scripts": [
     {
-      "matches": ["<all_urls>"],
-      "js": ["src/page-hook.js"],
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "src/page-hook.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["<all_urls>"],
+      "matches": [
+        "<all_urls>"
+      ],
       "js": [
-        "src/vendor/gsap.min.js",
         "src/rules.js",
-        "src/art/rig.js",
-        "src/art/poses.js",
-        "src/art/scene.js",
         "src/animation.js",
         "src/content.js"
       ],
@@ -32,5 +39,16 @@
   "action": {
     "default_popup": "src/popup.html",
     "default_title": "Purchase Hands"
-  }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "src/anim/*",
+        "src/anim/frames/*"
+      ],
+      "matches": [
+        "<all_urls>"
+      ]
+    }
+  ]
 }

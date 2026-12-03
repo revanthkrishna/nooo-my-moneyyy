@@ -110,6 +110,38 @@ export class Hand {
     this.arm.add(this.props);
   }
 
+  /* A forearm continuing from the wrist (model space), slightly flattened like a real one.
+     `sleeve`: a colour for a sleeve that starts `cuff` metres from the wrist, or null for a bare arm. */
+  addForearm({ length = 0.3, wristR = 0.024, elbowR = 0.033, sleeve = null, cuff = 0.1 } = {}) {
+    if (this.forearm) this.arm.remove(this.forearm);
+    this.setPose({});
+    const g = new THREE.Group();
+    const dir = this.frame.fwd.clone().negate(); // from the wrist towards the elbow
+    const start = this.at('wrist').add(this.frame.fwd.clone().multiplyScalar(0.012));
+    const piece = (from, to, r0, r1, color) => {
+      const len = to - from;
+      const geo = new THREE.CylinderGeometry(r1, r0, len, 28, 1, true);
+      const m = new THREE.Mesh(geo, toon(color));
+      // Cylinder axis is +Y: point it along `dir`, flatten across the back of the hand.
+      const basis = new THREE.Matrix4().makeBasis(this.frame.across.clone().multiplyScalar(1.15), dir, this.frame.back.clone().multiplyScalar(0.78));
+      m.matrixAutoUpdate = false;
+      m.matrix.copy(basis).setPosition(start.clone().add(dir.clone().multiplyScalar(from + len / 2)));
+      m.frustumCulled = false;
+      g.add(m);
+    };
+    const rAt = (d) => wristR + (elbowR - wristR) * (d / length);
+    if (sleeve == null) {
+      piece(0, length, wristR, elbowR, COLORS.PAPER);
+    } else {
+      piece(0, cuff + 0.004, wristR, rAt(cuff + 0.004), COLORS.PAPER);
+      piece(cuff, length, rAt(cuff) * 1.12, elbowR * 1.15, sleeve);
+    }
+    this.forearm = g;
+    this.forearmInfo = { start, dir, length };
+    this.arm.add(g);
+    return g;
+  }
+
   // A bone's rotation relative to the armature.
   _armQuat(bone) {
     return bone.getWorldQuaternion(new THREE.Quaternion())
@@ -197,7 +229,7 @@ export class Hand {
   }
 
   /* Thumb angles (and optionally index curl) that bring the thumb tip to target() (model space). */
-  solveThumb(fingers, target, { index = false, indexLim = [[-70, 0], [-80, 0], [-60, 0]], starts = 30, avoid = null } = {}) {
+  solveThumb(fingers, target, { index = false, indexLim = [[-70, 0], [-80, 0], [-60, 0]], starts = 30, avoid = null, seed = null } = {}) {
     const lim = [[-60, 60], [-60, 60], [-60, 60], [-50, 30], [-30, 50], [-30, 30], [-30, 30], [-30, 60]];
     if (index) lim.push(...indexLim);
     const mk = (v) => ({
@@ -212,8 +244,10 @@ export class Hand {
       return this.at('thumb-tip').distanceTo(target()) + pen;
     };
     let best = null;
-    for (let s = 0; s < starts; s++) {
-      let v = lim.map(([a, bb]) => a + Math.random() * (bb - a));
+    // With a seed (a pose's thumb angles), search only near it so the thumb moves continuously.
+    const seedV = seed ? [...seed[0], ...seed[1], seed[2][0], seed[2][1]] : null;
+    for (let s = 0; s < (seedV ? 1 : starts); s++) {
+      let v = seedV ? seedV.slice() : lim.map(([a, bb]) => a + Math.random() * (bb - a));
       let c = cost(v);
       for (let step = 16; step > 0.25;) {
         let imp = false;
@@ -244,12 +278,19 @@ export function slab(parent, w, t, h, color, [x, y, z], c) {
 }
 
 // A banknote: ink card with a slightly smaller mint face on each side (mint note, black border).
+// Notes live on layer 1 so the ink renderer can leave them out of the edge pass (their border
+// is part of the drawing), and they skip the outline hull too.
+export const NOTE_LAYER = 1;
 export function note(parent, x, n, z, c, w = 0.11, h = 0.05) {
   const g = new THREE.Group();
   slab(g, w, 0.0008, h, COLORS.INK, [x, n, z], c);
   for (const s of [1, -1]) {
     slab(g, w - 0.005, 0.0004, h - 0.005, COLORS.NOTE, [x, n, z], c.clone().add(n.clone().multiplyScalar(s * 0.0006)));
   }
+  g.traverse((o) => {
+    o.layers.set(NOTE_LAYER);
+    if (o.material) o.material.userData.outlineParameters = { visible: false };
+  });
   parent.add(g);
   return g;
 }

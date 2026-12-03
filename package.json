@@ -6,12 +6,10 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "serve": "python3 -m http.server 8787 --bind 127.0.0.1",
-    "vendor": "mkdir -p src/vendor && cp node_modules/gsap/dist/gsap.min.js src/vendor/"
-  },
-  "dependencies": {
-    "gsap": "3.15.1"
+    "render": "node scripts/render-frames.mjs"
   },
   "devDependencies": {
+    "puppeteer-core": "^24.43.1",
     "three": "^0.187.0"
   }
 }

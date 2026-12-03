@@ -1,0 +1,56 @@
+#!/usr/bin/env node
+/* Renders the 3D purchase animation (design/hand3d/anim.html) into WebP frames for the extension:
+     src/anim/frames/000.webp … and src/anim/anim.json
+   Needs the test server running (npm run serve) and Google Chrome installed.
+   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const arg = (name, def) => {
+  const i = process.argv.indexOf('--' + name);
+  return i > 0 ? Number(process.argv[i + 1]) : def;
+};
+const SIZE = arg('size', 320);
+const DPR = arg('dpr', 2);
+const FPS = arg('fps', 24);
+const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dpr=${DPR}`;
+
+const browser = await puppeteer.launch({
+  executablePath: CHROME,
+  headless: true,
+  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars'],
+});
+try {
+  const page = await browser.newPage();
+  page.on('pageerror', (e) => console.error('page error:', e.message));
+  await page.goto(URL_, { waitUntil: 'load' });
+  await page.waitForFunction(() => document.title.includes('ready'), { timeout: 60000 });
+  const res = await page.evaluate((fps) => window.exportFrames(fps, 'image/webp', 0.86), FPS);
+
+  const outDir = path.join(root, 'src', 'anim');
+  const frameDir = path.join(outDir, 'frames');
+  fs.rmSync(frameDir, { recursive: true, force: true });
+  fs.mkdirSync(frameDir, { recursive: true });
+  let bytes = 0;
+  res.frames.forEach((d, i) => {
+    const buf = Buffer.from(d.split(',')[1], 'base64');
+    bytes += buf.length;
+    fs.writeFileSync(path.join(frameDir, String(i).padStart(3, '0') + '.webp'), buf);
+  });
+  const meta = {
+    fps: res.fps,
+    count: res.count,
+    size: res.size,
+    duration: res.duration,
+    // The frame that best shows the hand-off, used as the still for reduced motion.
+    stillFrame: Math.round(1.45 * res.fps),
+  };
+  fs.writeFileSync(path.join(outDir, 'anim.json'), JSON.stringify(meta, null, 2) + '\n');
+  console.log(`wrote ${res.count} frames (${(bytes / 1024).toFixed(0)} KB) at ${res.size}px, ${res.fps} fps → src/anim/`);
+} finally {
+  await browser.close();
+}

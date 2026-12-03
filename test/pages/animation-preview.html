@@ -8,55 +8,27 @@
     body { font: 15px/1.5 system-ui, sans-serif; margin: 40px; color: #1a1a1a; background: #f4f3ef; }
     body.dark { background: #1b1b1f; color: #eee; }
     button { font: inherit; padding: 8px 14px; margin: 0 8px 8px 0; border-radius: 10px; border: 1px solid #ccc; background: #fff; color: #1a1a1a; cursor: pointer; }
-    p { max-width: 520px; opacity: .75; }
-    label { display: block; margin-top: 14px; }
-    input[type=range] { width: 320px; vertical-align: middle; }
+    p { max-width: 560px; opacity: .75; }
   </style>
 </head>
 <body>
   <h1>Animation preview</h1>
-  <p>Plays the overlay without the extension installed. The number of notes grows with the amount.</p>
+  <p>Plays the overlay exactly as the extension does, from the pre-rendered frames in <code>src/anim/</code>. To change the animation itself, edit <code>design/hand3d/anim.js</code> (scrub it at <a href="../../design/hand3d/anim.html">design/hand3d/anim.html</a>) and run <code>npm run render</code>.</p>
   <div>
-    <button data-amount="4.99">$4.99 · 1 note</button>
-    <button data-amount="42.99">$42.99 · 2 notes</button>
-    <button data-amount="249">$249 · 3 notes</button>
-    <button data-amount="1299">$1,299 · 4 notes</button>
+    <button id="play">Play</button>
     <button id="dark">Toggle dark page</button>
   </div>
-  <label>Speed:
-    <select id="speed"><option value="1">1×</option><option value="0.5">0.5×</option><option value="0.25">0.25×</option></select>
-  </label>
-  <label>Scrub (pauses):
-    <input id="scrub" type="range" min="0" max="3000" value="0" step="10">
-    <span id="t">0 ms</span>
-  </label>
-  <script src="../../src/vendor/gsap.min.js"></script>
-  <script src="../../src/art/rig.js"></script>
-  <script src="../../src/art/poses.js"></script>
-  <script src="../../src/art/scene.js"></script>
+  <p id="status"></p>
   <script src="../../src/animation.js"></script>
   <script>
-    let run = null;
-    let amount = 1299;
-    const speed = () => Number(document.getElementById('speed').value);
-    const start = () => {
-      run = PurchaseHandsAnimation.play({ amount });
-      if (run) run.timeline.timeScale(speed());
-      return run;
+    const status = document.getElementById('status');
+    document.getElementById('play').onclick = async () => {
+      status.textContent = 'playing…';
+      const t0 = performance.now();
+      await PurchaseHandsAnimation.play();
+      status.textContent = 'finished in ' + Math.round(performance.now() - t0) + ' ms';
     };
-    document.querySelectorAll('button[data-amount]').forEach((b) =>
-      b.addEventListener('click', () => { amount = Number(b.dataset.amount); start(); })
-    );
     document.getElementById('dark').onclick = () => document.body.classList.toggle('dark');
-    // Scrub: start a paused run and seek it.
-    window.seek = (ms) => {
-      if (!run || !run.timeline.isActive() && !run.timeline.paused()) start();
-      run.timeline.pause();
-      run.timeline.seek(ms / 1000, false);
-      run.draw();
-      document.getElementById('t').textContent = ms + ' ms';
-    };
-    document.getElementById('scrub').addEventListener('input', (e) => seek(Number(e.target.value)));
   </script>
 </body>
 </html>
