@@ -47,7 +47,7 @@ try {
     size: res.size,
     duration: res.duration,
     // The frame that best shows the hand-off, used as the still for reduced motion.
-    stillFrame: Math.round(1.45 * res.fps),
+    stillFrame: Math.round(res.still * res.fps),
   };
   fs.writeFileSync(path.join(outDir, 'anim.json'), JSON.stringify(meta, null, 2) + '\n');
   console.log(`wrote ${res.count} frames (${(bytes / 1024).toFixed(0)} KB) at ${res.size}px, ${res.fps} fps → src/anim/`);

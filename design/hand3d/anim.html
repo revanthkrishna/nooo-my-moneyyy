@@ -27,7 +27,7 @@
 <div class="stage"><canvas id="out"></canvas></div>
 <div class="controls">
   <button id="play">Play</button>
-  <input id="scrub" type="range" min="0" max="2660" step="10" value="1450">
+  <input id="scrub" type="range" min="0" max="1720" step="10" value="1450">
   <span id="tl">1450 ms</span>
 </div>
 <div class="strip" id="strip"></div>
@@ -102,7 +102,7 @@ window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9) => {
     draw(Math.min(i / fps, anim.duration), c2);
     frames.push(c.toDataURL(type, quality));
   }
-  return { fps, size: PX, count: n, duration: anim.duration, frames };
+  return { fps, size: PX, count: n, duration: anim.duration, still: anim.still, frames };
 };
 
 const scrub = document.getElementById('scrub');

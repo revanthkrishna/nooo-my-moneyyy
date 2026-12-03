@@ -2,7 +2,7 @@
 
 A Chrome extension that plays a short animation whenever you make a purchase online.
 
-A mint circle peeks in from the top-right corner of the page. Seen as if you were standing at a counter: the other person's hand comes down from the top and opens palm-up; your hand comes up from the bottom holding three notes and lays them on their fingers; their thumb closes on the notes, you let go, and both hands leave the way they came. Then the circle shrinks away, all in 2.7 seconds.
+A mint circle peeks in from the top-right corner of the page. Seen as if you were standing at a counter: the other person's hand comes down from the top and opens palm-up; your right hand comes up from the bottom, palm up, holding three notes with the thumb on top, and lays them on their fingers; their thumb closes on the notes, you let go, and both hands leave the way they came. Then the circle shrinks away, all in about 1.7 seconds.
 
 ## Try it
 

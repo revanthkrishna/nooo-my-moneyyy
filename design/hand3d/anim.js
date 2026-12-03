@@ -20,10 +20,10 @@ export const POSES = {
   // Solved once with Hand.solveThumb (set to null to solve again after changing the layout):
   // their thumb resting on top of the notes, kept wholly above them
   takerHold: { fingers: [[-2, -2, -2, -3], [0, -1, -1, 0], [-2, -2, -2, 2], [-4, -3, -3, 4]], thumb: [[-27, 13, 24], [-49, -30, 29], [-30, 55, 0]] },
-  // your thumb under the notes, index on top
-  giverPinch: { fingers: [[-40, -40, -8, 0], [-30, -40, -24, 0], [-42, -54, -32, -3], [-50, -60, -38, -6]], thumb: [[-19, 7, -56], [-12, -21, 25], [-6, -10, 0]] },
-  // your thumb dropped 1.2 cm away from the notes
-  giverRelease: { fingers: [[-40, -40, -8, 0], [-30, -40, -24, 0], [-42, -54, -32, -3], [-50, -60, -38, -6]], thumb: [[-2, 4, -58], [-49, -30, -20], [30, -30, 0]] },
+  // your thumb on top of the notes, index underneath
+  giverPinch: { fingers: [[-8, -10, -6, 0], [-10, -12, -6, 0], [-16, -20, -10, -2], [-22, -26, -14, -4]], thumb: [[-37, -19, 58], [-10, 6, -4], [-7, -6, 0]] },
+  // your thumb lifted 1.2 cm off the notes
+  giverRelease: { fingers: [[-8, -10, -6, 0], [-10, -12, -6, 0], [-16, -20, -10, -2], [-22, -26, -14, -4]], thumb: [[-37, -3, 39], [-10, -10, 28], [-7, 8, 0]] },
 };
 
 // Hand volume as capsules between joints (radius in metres), for keeping notes out of the hands.
@@ -60,18 +60,18 @@ export function mixPose(a, b, k) {
 
 // Timings in seconds.
 export const T = {
-  circleIn: [0, 0.3],
-  takerIn: [0.12, 0.62],
-  takerOpen: [0.4, 0.75],
-  giverIn: [0.5, 1.12],
-  lay: [1.12, 1.36],
-  grip: [1.36, 1.58],
-  release: [1.46, 1.6], // your thumb drops away
-  lift: [1.58, 1.7], // your hand lifts off the notes (they are theirs now)
-  giverOut: [1.7, 2.22],
-  takerOut: [1.76, 2.28],
-  circleOut: [2.34, 2.66],
-  end: 2.7,
+  circleIn: [0, 0.15],
+  takerIn: [0.05, 0.4],
+  takerOpen: [0.24, 0.5],
+  giverIn: [0.26, 0.72],
+  lay: [0.72, 0.88],
+  grip: [0.88, 1.04],
+  release: [0.96, 1.07], // your thumb lifts off the notes
+  lift: [1.04, 1.12], // your hand drops away from under the notes (they are theirs now)
+  giverOut: [1.12, 1.48],
+  takerOut: [1.16, 1.54],
+  circleOut: [1.56, 1.7],
+  end: 1.72,
 };
 
 export async function createAnim(scene, assetBase) {
@@ -83,17 +83,18 @@ export async function createAnim(scene, assetBase) {
   giver.addForearm({ length: 0.34, sleeve: 0x161616, cuff: 0.085 });
 
   /* --- giver pinch: thumb pad under the notes, index pad on top, notes sticking out of the thumb side --- */
-  const fP = [[-20, -22, -10, 0], [-30, -40, -24, 0], [-42, -54, -32, -3], [-50, -60, -38, -6]];
+  // Palm up, fingers nearly flat: the notes lie on the index and middle fingers, the thumb presses on top.
+  const fP = [[-8, -10, -6, 0], [-10, -12, -6, 0], [-16, -20, -10, -2], [-22, -26, -14, -4]];
   const GRIP_SEG = 'index-finger-phalanx-intermediate';
   if (!POSES.giverPinch) {
     // Thumb tip joint sits one thumb-radius (8.5 mm) below the bottom of the stack (3 mm thick).
     POSES.giverPinch = giver.solveThumb(fP, () => {
-      const pd = giver.pad(GRIP_SEG, 0.7);
+      const pd = giver.pad(GRIP_SEG, 0.3);
       return pd.p.clone().add(pd.n.clone().multiplyScalar(STACK + THUMB_R + 0.0004));
-    }, { index: true, indexLim: [[-40, -10], [-40, -5], [-25, 0]], starts: 40 }).pose;
+    }, { starts: 40 }).pose;
   }
   giver.setPose(POSES.giverPinch);
-  const pd = giver.pad(GRIP_SEG, 0.7);
+  const pd = giver.pad(GRIP_SEG, 0.3);
   const gN = pd.n.clone();                                  // from index pad towards the thumb
   const gC = pd.p.clone().add(gN.clone().multiplyScalar(STACK / 2 + 0.0002)); // middle of the stack
   let gX = giver.frame.fwd.clone();                         // notes stick out past the fingertips
@@ -144,11 +145,14 @@ export async function createAnim(scene, assetBase) {
   // Notes lie flat (normal up), long side pointing away from you. Your fingers hold the near end,
   // the far half lies on their fingers.
   const UP = new THREE.Vector3(0, 1, 0);
+  // From you towards them: away and slightly right. Your arm comes in from the bottom-left,
+  // theirs reaches down from the top.
   const AWAY = new THREE.Vector3(0.18, 0, -1).normalize();
   const noteCentre = new THREE.Vector3(0, 0.06, 0);
   const NOTE_W = 0.156, NOTE_H = 0.066; // a real banknote is about 15.6 × 6.6 cm
   giver.setPose(POSES.giverPinch);
-  giver.alignTo(gC, gX, gN, noteCentre.clone().sub(AWAY.clone().multiplyScalar(NOTE_W / 2 - 0.014)), AWAY, UP.clone().negate());
+  // Thumb on top of the notes, index underneath (gN points from the index pad to the thumb → up).
+  giver.alignTo(gC, gX, gN, noteCentre.clone().sub(AWAY.clone().multiplyScalar(NOTE_W / 2 - 0.014)), AWAY, UP);
   const giverAt = { p: giver.holder.position.clone(), q: giver.holder.quaternion.clone() };
   taker.setPose(POSES.takerOpen);
   const takerSpot = noteCentre.clone().add(AWAY.clone().multiplyScalar(0.05));
@@ -178,14 +182,17 @@ export async function createAnim(scene, assetBase) {
   });
   // Their hand comes down from the far side; yours comes in level from your side, above their fingers,
   // so the notes never cross a hand. After letting go you slide back the way you came.
-  const takerFrom = offset(takerAt, new THREE.Vector3(0.03, 0.09, -0.32), [-0.35, 0, 0]);
-  const takerTo = offset(takerAt, new THREE.Vector3(0.02, 0.1, -0.34), [-0.3, 0, 0]);
-  const giverFrom = offset(giverAt, new THREE.Vector3(0.04, 0.03, 0.32), [0.12, 0, 0]);
-  const giverLift = offset(giverAt, new THREE.Vector3(0, 0.03, 0), [0, 0, 0]); // just above their fingers
-  // Lift a little (less than the thumb dropped away), then slide straight back towards you.
+  // Paths run along the line between the two people (AWAY), so each arm moves the way it points.
   const back = AWAY.clone().negate();
-  const giverUp = offset(giverAt, new THREE.Vector3(0, 0.006, 0).add(back.clone().multiplyScalar(0.015)), [0, 0, 0]);
-  const giverTo = offset(giverAt, new THREE.Vector3(0.03, 0.006, 0).add(back.clone().multiplyScalar(0.36)), [0, 0, 0]);
+  const along = (v, k, up) => v.clone().multiplyScalar(k).add(new THREE.Vector3(0, up, 0));
+  const takerFrom = offset(takerAt, along(AWAY, 0.32, 0.09), [-0.35, 0, 0]);
+  const takerTo = offset(takerAt, along(AWAY, 0.34, 0.1), [-0.3, 0, 0]);
+  const giverFrom = offset(giverAt, along(back, 0.32, 0.03), [0.12, 0, 0]);
+  const giverLift = offset(giverAt, new THREE.Vector3(0, 0.03, 0), [0, 0, 0]); // just above their fingers
+  // Your thumb has lifted off the top; drop a little (less than the thumb lifted) so the index
+  // leaves the underside, then slide straight back towards you.
+  const giverUp = offset(giverAt, along(back, 0.015, -0.006), [0, 0, 0]);
+  const giverTo = offset(giverAt, along(back, 0.36, -0.006), [0, 0, 0]);
 
   const place = (h, a, b, k) => {
     h.holder.position.lerpVectors(a.p, b.p, k);
@@ -274,5 +281,6 @@ export async function createAnim(scene, assetBase) {
     return 1 - ease.in(seg(t, ...T.circleOut));
   }
 
-  return { at, circle, overlaps, duration: T.end, hands: { taker, giver }, notes, layout: { noteCentre } };
+  // `still`: the moment that best shows the hand-off (used as the reduced-motion still).
+  return { at, circle, overlaps, duration: T.end, still: T.grip[0] + 0.06, hands: { taker, giver }, notes, layout: { noteCentre } };
 }
