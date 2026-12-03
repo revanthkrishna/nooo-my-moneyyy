@@ -1,0 +1,214 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pick hand poses</title>
+<style>
+  :root { --ink: #161616; --muted: #5b574f; --line: #e4dfd4; --bg: #f4f1ea; --card: #fff; --mint: #62D3A1; --pick: #1F7A55; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: var(--ink); background: var(--bg); }
+  header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--line); padding: 14px 20px; }
+  h1 { margin: 0 0 4px; font-size: 20px; }
+  .how { margin: 0 0 10px; color: var(--muted); max-width: 900px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .slot { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); min-width: 210px; }
+  .slot b { font-weight: 600; }
+  .slot img { width: 40px; height: 40px; object-fit: cover; border-radius: 6px; background: #eee; }
+  .slot .empty { width: 40px; height: 40px; border-radius: 6px; border: 1.5px dashed #c9c4b8; }
+  button { font: inherit; border: 1px solid #cfc9bc; background: #fff; border-radius: 8px; padding: 6px 12px; cursor: pointer; }
+  button.primary { background: var(--pick); color: #fff; border-color: var(--pick); }
+  button:disabled { opacity: .5; cursor: default; }
+  select { font: inherit; padding: 5px 8px; border-radius: 8px; border: 1px solid #cfc9bc; }
+  #status { color: var(--muted); }
+  main { padding: 16px 20px 40px; display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .card.picked { outline: 3px solid var(--pick); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; }
+  .pair canvas { width: 100%; aspect-ratio: 1; display: block; background: #fafaf7; }
+  .pair canvas + canvas { background: #fff; border-left: 1px solid var(--line); }
+  .meta { padding: 6px 10px 2px; font-size: 12px; color: var(--muted); }
+  .roles { display: flex; flex-wrap: wrap; gap: 6px; padding: 6px 10px 10px; }
+  .roles button { font-size: 12px; padding: 4px 8px; }
+  .roles button.on { background: var(--pick); color: #fff; border-color: var(--pick); }
+  .note { grid-column: 1 / -1; color: var(--muted); }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<header>
+  <h1>Pick hand poses</h1>
+  <p class="how">Each card shows a photo (left) and the 3D hand copied from it (right). Find the card whose 3D hand looks right for a moment, and click that moment's button under it. When all three are chosen, click <b>Save</b>, then tell Claude.</p>
+  <div class="bar">
+    <div class="slot" id="slot-giverHold"><span class="empty"></span><span><b>Your hand · holding the notes out</b></span></div>
+    <div class="slot" id="slot-takerReach"><span class="empty"></span><span><b>Their hand · reaching</b></span></div>
+    <div class="slot" id="slot-takerHold"><span class="empty"></span><span><b>Their hand · holding the notes</b></span></div>
+    <button class="primary" id="save" disabled>Save</button>
+    <label>Show <select id="filter"><option value="all">all</option><option value="photo">photos only</option><option value="video">video frames only</option></select></label>
+    <span id="status">Loading…</span>
+  </div>
+</header>
+<main id="grid"></main>
+<script type="module">
+import * as THREE from 'three';
+import { HandLandmarker, FilesetResolver } from '../../node_modules/@mediapipe/tasks-vision/vision_bundle.mjs';
+import { loadHand } from './rig.js';
+import { InkRenderer } from './ink.js';
+
+const ROLES = [
+  ['giverHold', 'Your hand · holding'],
+  ['takerReach', 'Their hand · reaching'],
+  ['takerHold', 'Their hand · holding'],
+];
+const picks = {};
+const status = (t) => { document.getElementById('status').textContent = t; };
+
+// 3D preview renderer (one, shared; each card gets a copy of its image).
+const PX = 480;
+const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+gl.setPixelRatio(1);
+gl.setSize(PX, PX);
+const ink = new InkRenderer(gl, { outline: 0.006, width: 1 });
+const scene = new THREE.Scene();
+const amb = new THREE.AmbientLight(0xffffff, 1.6); amb.layers.enableAll(); scene.add(amb);
+const sun = new THREE.DirectionalLight(0xffffff, 1.6); sun.position.set(-0.3, 1, 0.5); sun.layers.enableAll(); scene.add(sun);
+const cam = new THREE.OrthographicCamera(-0.12, 0.12, 0.12, -0.12, 0.01, 5);
+cam.position.set(0, 0, 1);
+cam.lookAt(0, 0, 0);
+const hand = await loadHand('right', '../../assets/hands/');
+hand.addForearm({ length: 0.12 });
+scene.add(hand.holder);
+
+function renderHand(pose, out) {
+  hand.setPose({ quats: pose.quats });
+  // Turn the hand the way it was turned in the photo (camera space = this preview's view).
+  const orient = new THREE.Quaternion().fromArray(pose.orient);
+  hand.holder.quaternion.copy(orient).multiply(hand.base.quaternion.clone().invert());
+  hand.holder.position.set(0, 0, 0);
+  hand.holder.updateMatrixWorld(true);
+  // Centre on the hand.
+  const box = new THREE.Box3();
+  for (const b of Object.values(hand.bones)) box.expandByPoint(b.getWorldPosition(new THREE.Vector3()));
+  const c = box.getCenter(new THREE.Vector3());
+  const half = Math.max(box.max.x - box.min.x, box.max.y - box.min.y) / 2 + 0.03;
+  cam.left = -half; cam.right = half; cam.top = half; cam.bottom = -half;
+  cam.position.set(c.x, c.y, 1);
+  cam.lookAt(c.x, c.y, 0);
+  cam.updateProjectionMatrix();
+  ink.render(scene, cam);
+  out.width = PX; out.height = PX;
+  out.getContext('2d').drawImage(gl.domElement, 0, 0);
+}
+
+// Photo with the tracked joints drawn on, cropped square around the hand.
+const BONES = [[0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [17, 18], [18, 19], [19, 20], [0, 17]];
+function renderPhoto(img, lm, out) {
+  const xs = lm.map((p) => p.x * img.width), ys = lm.map((p) => p.y * img.height);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+  const side = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 1.35;
+  out.width = PX; out.height = PX;
+  const g = out.getContext('2d');
+  g.fillStyle = '#fafaf7'; g.fillRect(0, 0, PX, PX);
+  const sx = cx - side / 2, sy = cy - side / 2, k = PX / side;
+  g.drawImage(img, sx, sy, side, side, 0, 0, PX, PX);
+  g.strokeStyle = 'rgba(31,122,85,.9)'; g.lineWidth = 3;
+  for (const [a, b] of BONES) { g.beginPath(); g.moveTo((xs[a] - sx) * k, (ys[a] - sy) * k); g.lineTo((xs[b] - sx) * k, (ys[b] - sy) * k); g.stroke(); }
+  g.fillStyle = '#fff';
+  for (let i = 0; i < 21; i++) { g.beginPath(); g.arc((xs[i] - sx) * k, (ys[i] - sy) * k, 4, 0, 7); g.fill(); g.stroke(); }
+}
+
+function updateSlots() {
+  for (const [role] of ROLES) {
+    const slot = document.getElementById('slot-' + role);
+    const p = picks[role];
+    slot.firstElementChild.replaceWith(Object.assign(document.createElement(p ? 'img' : 'span'), p ? { src: p.thumb } : { className: 'empty' }));
+  }
+  document.getElementById('save').disabled = !ROLES.every(([r]) => picks[r]);
+  document.querySelectorAll('.card').forEach((c) => c.classList.toggle('picked', Object.values(picks).some((p) => p.id === c.dataset.id)));
+  document.querySelectorAll('.roles button').forEach((b) => b.classList.toggle('on', picks[b.dataset.role] && picks[b.dataset.role].id === b.dataset.id));
+}
+
+document.getElementById('save').onclick = async () => {
+  const body = {};
+  for (const [role] of ROLES) {
+    const { quats, orient, source } = picks[role];
+    body[role] = { quats, orient, source };
+  }
+  body.savedAt = new Date().toISOString();
+  const r = await fetch('/save-poses', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  status(r.ok ? 'Saved. Tell Claude the poses are picked.' : 'Could not save (is the test server running? npm run serve)');
+};
+document.getElementById('filter').onchange = (e) => {
+  document.querySelectorAll('.card').forEach((c) => { c.hidden = e.target.value !== 'all' && c.dataset.kind !== e.target.value; });
+};
+
+// Load the tracker (runs here in Chrome; nothing is uploaded).
+const files = await FilesetResolver.forVisionTasks('../../node_modules/@mediapipe/tasks-vision/wasm');
+const tracker = await HandLandmarker.createFromOptions(files, {
+  baseOptions: { modelAssetPath: './models/hand_landmarker.task' },
+  runningMode: 'IMAGE',
+  numHands: 2,
+  minHandDetectionConfidence: 0.4,
+});
+
+const index = await (await fetch('../reference/frames/index.json')).json().catch(() => []);
+if (!index.length) {
+  document.getElementById('grid').innerHTML = '<p class="note">No photos yet. Put photos or videos in design/reference/ and run <code>npm run prepare</code>, then reload.</p>';
+}
+const grid = document.getElementById('grid');
+let found = 0;
+for (let i = 0; i < index.length; i++) {
+  const item = index[i];
+  status(`Finding hands… ${i + 1} / ${index.length}`);
+  const img = new Image();
+  img.src = '../reference/frames/' + item.file;
+  await img.decode().catch(() => null);
+  if (!img.width) continue;
+  const res = tracker.detect(img);
+  (res.worldLandmarks || []).forEach((world, h) => {
+    found++;
+    const pose = hand.applyLandmarks(world);
+    const id = `${i}:${h}`;
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.id = id;
+    card.dataset.kind = item.kind;
+    const pair = document.createElement('div');
+    pair.className = 'pair';
+    const cPhoto = document.createElement('canvas'), c3d = document.createElement('canvas');
+    renderPhoto(img, res.landmarks[h], cPhoto);
+    renderHand(pose, c3d);
+    pair.append(cPhoto, c3d);
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    const label = (res.handedness && res.handedness[h] && res.handedness[h][0]) || {};
+    meta.textContent = `${item.source}${item.kind === 'video' ? ' · ' + item.t.toFixed(2) + ' s' : ''} · tracker confidence ${Math.round((label.score || 0) * 100)}%`;
+    const roles = document.createElement('div');
+    roles.className = 'roles';
+    for (const [role, name] of ROLES) {
+      const b = document.createElement('button');
+      b.textContent = name;
+      b.dataset.role = role;
+      b.dataset.id = id;
+      b.onclick = () => {
+        picks[role] = { id, ...pose, source: `${item.source}${item.kind === 'video' ? ' @ ' + item.t.toFixed(2) + ' s' : ''}`, thumb: c3d.toDataURL('image/png') };
+        updateSlots();
+      };
+      roles.append(b);
+    }
+    card.append(pair, meta, roles);
+    grid.append(card);
+  });
+}
+status(`${found} hands found in ${index.length} images.`);
+window.DBG = { tracker, hand, index, THREE };
+document.title += ' · ready';
+</script>
+</body>
+</html>

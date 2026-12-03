@@ -6,9 +6,12 @@
   "scripts": {
     "test": "node --test test/*.test.js",
     "serve": "python3 scripts/serve.py 8787",
-    "render": "node scripts/render-frames.mjs"
+    "render": "node scripts/render-frames.mjs",
+    "prepare": "node scripts/prepare-reference.mjs",
+    "model": "mkdir -p design/hand3d/models && curl -sL -o design/hand3d/models/hand_landmarker.task https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
   },
   "devDependencies": {
+    "@mediapipe/tasks-vision": "^1.2.3",
     "puppeteer-core": "^24.43.1",
     "three": "^0.187.0"
   }

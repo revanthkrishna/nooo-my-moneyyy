@@ -235,9 +235,57 @@ export class Hand {
     return this.bones[name].getWorldPosition(new THREE.Vector3());
   }
 
+  /* Copy a real hand's shape onto this hand.
+     `lm`: the 21 MediaPipe world landmarks of a hand (metres; x right, y down, z away from camera).
+     Each finger bone is turned to point where the real bone points (the palm is matched first).
+     Returns { quats, orient }:
+       quats  — local rotation of every finger bone (a pose: pass { quats } to setPose)
+       orient — how the hand was turned towards the camera that took the photo
+                (rotation from this hand's model space to camera space: x right, y up, z towards you). */
+  applyLandmarks(lm) {
+    this.setPose({});
+    const L = lm.map((p) => new THREE.Vector3(p.x, -p.y, -p.z));
+    const basis = (f, s) => {
+      f = f.clone().normalize();
+      const n = new THREE.Vector3().crossVectors(f, s).normalize();
+      const s2 = new THREE.Vector3().crossVectors(n, f).normalize();
+      return new THREE.Matrix4().makeBasis(f, s2, n);
+    };
+    const at = (n) => this.at(n);
+    const Brig = basis(at('middle-finger-phalanx-proximal').sub(at('wrist')), at('index-finger-phalanx-proximal').sub(at('pinky-finger-phalanx-proximal')));
+    const Blm = basis(L[9].clone().sub(L[0]), L[5].clone().sub(L[17]));
+    const toModel = Brig.clone().multiply(Blm.clone().transpose()); // camera space → model space
+    const T = (k) => L[k].clone().sub(L[0]).applyMatrix4(toModel);
+    const CHAINS = [
+      [['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal', 'thumb-tip'], [1, 2, 3, 4]],
+      ...FINGERS.map((f, i) => [[`${f}-phalanx-proximal`, `${f}-phalanx-intermediate`, `${f}-phalanx-distal`, `${f}-tip`], [5 + 4 * i, 6 + 4 * i, 7 + 4 * i, 8 + 4 * i]]),
+    ];
+    const quats = {};
+    for (const [bonesIn, ks] of CHAINS) {
+      for (let i = 0; i < 3; i++) {
+        const bone = this.bones[bonesIn[i]];
+        const cur = at(bonesIn[i + 1]).sub(at(bonesIn[i])).normalize();
+        const tgt = T(ks[i + 1]).sub(T(ks[i])).normalize();
+        const q = new THREE.Quaternion().setFromUnitVectors(cur, tgt);
+        const armNew = this._armQuat(bone).premultiply(q);
+        bone.quaternion.copy(this._armQuat(bone.parent).invert().multiply(armNew));
+        this.root.updateMatrixWorld(true);
+        quats[bonesIn[i]] = bone.quaternion.toArray().map((v) => +v.toFixed(5));
+      }
+    }
+    const orient = new THREE.Quaternion().setFromRotationMatrix(Blm.clone().multiply(Brig.clone().transpose()));
+    return { quats, orient: orient.toArray().map((v) => +v.toFixed(5)) };
+  }
+
   setPose(pose = {}) {
     const b = this.bones;
     for (const [n, q] of Object.entries(this.rest)) b[n].quaternion.copy(q);
+    if (pose.quats) {
+      // a captured pose: local rotations per bone
+      for (const [n, q] of Object.entries(pose.quats)) if (b[n]) b[n].quaternion.fromArray(q);
+      this.root.updateMatrixWorld(true);
+      return;
+    }
     const rot = (name, x = 0, y = 0, z = 0) => {
       b[name].quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(deg(x), deg(y), deg(z), 'XYZ')));
     };
