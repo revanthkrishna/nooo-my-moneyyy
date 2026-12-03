@@ -1,16 +1,17 @@
 /* The purchase animation, eye-line (45°) view, inside the mint corner circle.
 
    Grips follow the reference videos (design/reference/, not in git):
-     - Your hand (giving) holds the notes up: thumb on the face towards you, the four fingers
-       together behind them, curled round. The notes curl a little across their width.
-     - Their hand (receiving) comes in from above, back of the hand showing: index and middle
-       fingers on top of the notes, thumb underneath, ring and pinky tucked in.
+     - Your hand (giving): wrist straight, hand turned like a handshake so the palm faces left and the
+       thumb is up. The four fingers curl round behind the notes, the thumb is on the face towards you,
+       and the notes stand up out of the hand facing you, curled a little across their width.
+     - Their hand (receiving): the mirror of that, palm facing right. Reaching in, the palm is turned
+       diagonally; once it closes on the notes it is fully sideways. Their fingers hook over the top
+       of the notes onto the face towards you, the thumb is behind.
 
    Story (≈1.6 s):
-     circle pops in → their hand comes straight down from the top, ready to take
-     → your hand comes straight up from the bottom holding the notes out to them
-     → their fingers settle on the notes and the thumb closes → your thumb lifts, you let go
-     → their hand leaves upwards with the notes, yours drops back → circle pops out.
+     circle pops in → your hand comes straight up holding the notes out → their hand comes straight
+     down, fingers over the top edge, and closes → your thumb lifts, you let go and drop back
+     → their hand lifts away with the notes → circle pops out.
 
    Everything is a pure function of time t, so frames can be rendered in any order. */
 import * as THREE from 'three';
@@ -21,7 +22,6 @@ export const NOTES = 3;
 const NOTE_W = 0.156, NOTE_H = 0.066; // a real banknote is about 15.6 × 6.6 cm
 const BEND = 0.004; // how far the long edges curl towards the thumb (m)
 const STACK = 0.003; // thickness of the 3-note stack
-const TAKE_IN = 0.014; // how far in from the far edge their fingers pinch
 export const THUMB_R = 0.0085;
 
 // Hand volume as capsules between joints (radius in metres), for keeping notes out of the hands.
@@ -41,18 +41,23 @@ export const THUMB_CAPSULES = [
 export const CAPSULES = [...FINGER_CAPSULES, ...THUMB_CAPSULES, { joints: ['wrist', 'middle-finger-metacarpal'], r: 0.014 }];
 const FOREARM_R = 0.03;
 
-// Poses (degrees). Thumbs are solved (Hand.solveThumb) so they press on the notes from the other side.
+const SPREAD = [-1, 0, 1, 2]; // fingers together
+// Bent at the knuckles only, so the fingers make a flat back for the notes (pads facing the thumb).
+const giverFingers = (prox) => FN.map((_, i) => [prox, -8, -6, SPREAD[i]]);
+// Their index and middle the same; ring and pinky tucked into the palm.
+const takerFingers = (prox) => FN.map((_, i) => (i < 2 ? [prox, -8, -6, SPREAD[i]] : [prox, -75, -45, SPREAD[i]]));
+
+// Poses (degrees). null = worked out at load time (see createAnim); fill in to freeze a result.
 export const POSES = {
-  // Your hand: four fingers together, curled round behind the notes.
-  // (thumbs solved with Hand.solveThumb; set thumb to null to solve again after changing the layout)
-  giverHold: { fingers: [[-16, -12, -38, -1], [-16, -12, -38, 0], [-18, -14, -40, 1], [-20, -16, -42, 2]], thumb: [[-33, 26, 41], [-35, -25, -3], [-23, -23, 0]] },
+  // (solved at load time with Hand.solveThumb and frozen here; set one to null to solve it again)
+  // your fingers bent 90° at the knuckles behind the notes, thumb pressing the front
+  giverHold: { fingers: [[-85, -8, -6, -1], [-85, -8, -6, 0], [-85, -8, -6, 1], [-85, -8, -6, 2]], thumb: [[-20, 11, 45], [-2, 75, 37], [0, 72, 0]] },
   // thumb lifted 1.4 cm off the notes
-  giverRelease: { fingers: [[-16, -12, -38, -1], [-16, -12, -38, 0], [-18, -14, -40, 1], [-20, -16, -42, 2]], thumb: [[-33, 34, 41], [-26, -24, 10], [-28, -15, 0]] },
-  // Their hand: index and middle out over the notes, ring and pinky tucked in.
-  takerRelaxed: { fingers: [[-26, -30, -14, 0], [-28, -32, -16, 0], [-50, -60, -36, 0], [-56, -66, -40, 0]], thumb: [[6, -4, 0], [0, 6, 0], [0, 8, 0]] },
-  // fingers as in takerHold, thumb opened 1.5 cm below the notes
-  takerReady: { fingers: [[-30, -30, -12, -2], [-32, -32, -12, 0], [-62, -72, -44, 0], [-66, -78, -48, 0]], thumb: [[-20, 53, 49], [-32, -20, 24], [20, 57, 0]] },
-  takerHold: { fingers: [[-30, -30, -12, -2], [-32, -32, -12, 0], [-62, -72, -44, 0], [-66, -78, -48, 0]], thumb: [[-20, 37, 59], [-32, -4, 20], [10, 58, 0]] },
+  giverRelease: { fingers: [[-85, -8, -6, -1], [-85, -8, -6, 0], [-85, -8, -6, 1], [-85, -8, -6, 2]], thumb: [[-13, 27, 45], [-4, 75, 19], [0, 82, 0]] },
+  // their index and middle over the front, ring and pinky tucked, thumb 1.5 cm back
+  takerReach: { fingers: [[-85, -8, -6, -1], [-85, -8, -6, 0], [-85, -75, -45, 1], [-85, -75, -45, 2]], thumb: [[56, 38, 20], [-19, 78, 1], [5, 72, 0]] },
+  // ...and the thumb closed on the back of the notes
+  takerHold: { fingers: [[-85, -8, -6, -1], [-85, -8, -6, 0], [-85, -75, -45, 1], [-85, -75, -45, 2]], thumb: [[33, 38, 36], [5, 78, 1], [0, 88, 0]] },
 };
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));
@@ -72,34 +77,33 @@ export function mixPose(a, b, k) {
 // Timings in seconds.
 export const T = {
   circleIn: [0, 0.15],
-  takerIn: [0.04, 0.42],
-  giverIn: [0.2, 0.72],
-  settle: [0.72, 0.84], // their fingers come down onto the notes
-  grip: [0.78, 0.92], // their thumb closes
-  release: [0.9, 1.0], // your thumb lifts off
-  giverOut: [1.0, 1.34],
-  takerOut: [1.04, 1.4],
+  giverIn: [0.05, 0.5],
+  takerIn: [0.2, 0.56], // their hand comes in high, palm turned diagonally
+  takerTurn: [0.56, 0.68], // turns fully sideways as it comes down to just above the notes
+  takerDown: [0.68, 0.78], // slides straight down onto the notes
+  grip: [0.76, 0.88], // thumb closes behind the notes
+  release: [0.86, 0.96], // your thumb lifts off
+  giverDown: [0.94, 1.1], // you slide down off the notes
+  giverOut: [1.1, 1.38],
+  takerOut: [1.0, 1.38],
   circleOut: [1.42, 1.56],
   end: 1.58,
 };
 
-/* A "card grip": the notes lie on the pads of some fingers, every finger stays on that side,
-   the thumb presses from the other side. Returns the grip in the hand's model space:
-   mid = a point on the middle of the stack, n = normal pointing from the fingers to the thumb. */
-function cardGrip(h, fingers, list, seg_, t) {
-  h.setPose({ fingers });
-  const pads = list.map((i) => h.pad(`${FN[i]}-${seg_}`, t, 0));
-  const P = pads.reduce((s, p) => s.add(p.p), new THREE.Vector3()).multiplyScalar(1 / pads.length);
-  const n = pads.reduce((s, p) => s.add(p.n), new THREE.Vector3()).normalize();
-  return { P, n, pads };
+// Pads of the given fingers' first and middle segments: the surface the notes rest against.
+function pads(h, list) {
+  const ps = list.flatMap((i) => [h.pad(`${FN[i]}-phalanx-proximal`, 0.5, 0), h.pad(`${FN[i]}-phalanx-intermediate`, 0.5, 0)]);
+  const P = ps.reduce((s, p) => s.add(p.p), new THREE.Vector3()).multiplyScalar(1 / ps.length);
+  const n = ps.reduce((s, p) => s.add(p.n), new THREE.Vector3()).normalize();
+  return { P, n };
 }
 
-// Lift the plane so every finger capsule inside the notes' outline stays below it.
+// Lift the notes' plane so every finger capsule inside the notes' outline stays on the finger side.
 function clearPlane(h, P, n, a, centre) {
   const w = new THREE.Vector3().crossVectors(n, a).normalize();
   let top = -Infinity;
   for (const ch of FINGER_CAPSULES) {
-    if (ch.joints[0].endsWith('metacarpal')) continue; // the palm sits behind the notes' edge
+    if (ch.joints[0].endsWith('metacarpal')) continue; // the palm sits beside the notes' edge
     const p0 = h.at(ch.joints[0]), p1 = h.at(ch.joints[1]);
     for (let s = 0; s <= 6; s++) {
       const p = p0.clone().lerp(p1, s / 6);
@@ -121,7 +125,7 @@ function thumbAvoid(h, centre, n, a) {
       for (let s = 0; s <= 4; s++) {
         const rel = p0.clone().lerp(p1, s / 4).sub(centre);
         if (Math.abs(rel.dot(a)) > NOTE_W / 2 + c.r || Math.abs(rel.dot(w)) > NOTE_H / 2 + c.r) continue;
-        pen += Math.max(0, STACK / 2 + c.r - rel.dot(n)) * 4;
+        pen += Math.max(0, STACK / 2 + c.r + 0.0015 - rel.dot(n)) * 4;
       }
     }
     return pen;
@@ -133,66 +137,26 @@ export async function createAnim(scene, assetBase) {
   const giver = await loadHand('right', assetBase);
   scene.add(taker.holder, giver.holder);
   // Forearms run out past the circle, so neither hand floats. Yours wears a dark sleeve.
+  // Wrists stay straight: the forearm is always in line with the hand.
   taker.addForearm({ length: 0.34 });
   giver.addForearm({ length: 0.34, sleeve: 0x161616, cuff: 0.085 });
 
-  /* --- world frame of the notes at the hand-off ---
-     Tilted towards you (30° up from flat towards them), long side running from you to them. */
-  const PHI = THREE.MathUtils.degToRad(30);
-  const X = new THREE.Vector3(0, Math.sin(PHI), -Math.cos(PHI)); // from your end to their end
-  const N = new THREE.Vector3(0, Math.cos(PHI), Math.sin(PHI)); // the face towards you
-  // Notes a little left of centre, so your hand (which holds their right edge) comes up the middle.
-  const C = new THREE.Vector3(-0.045, 0.07, 0);
-
-  /* --- your grip ---
-     The notes lie along the front of your four fingers, from the knuckles outwards (the fingertips
-     curl round the far edge); the long side runs across the fingers, pinky end at the bottom. */
-  giver.setPose({ fingers: POSES.giverHold.fingers });
-  const gPads = [0, 1, 2, 3].flatMap((i) => [giver.pad(`${FN[i]}-phalanx-proximal`, 0.5, 0), giver.pad(`${FN[i]}-phalanx-intermediate`, 0.5, 0)]);
-  const g0 = {
-    P: gPads.reduce((acc, p) => acc.add(p.p), new THREE.Vector3()).multiplyScalar(1 / gPads.length),
-    pads: [0, 1, 2, 3].map((i) => giver.pad(`${FN[i]}-phalanx-proximal`, 0.6, 0)),
+  const C = new THREE.Vector3(0, 0.08, 0);
+  const LEFT = new THREE.Vector3(-1, 0, 0);
+  const TO_CAMERA = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
+  const deg = THREE.MathUtils.degToRad;
+  // Notes standing up, leaning away from you by phi; N is the face towards you, X runs up the notes.
+  const notesFrame = (phi) => ({
+    X: new THREE.Vector3(0, Math.cos(deg(phi)), -Math.sin(deg(phi))),
+    N: new THREE.Vector3(0, Math.sin(deg(phi)), Math.cos(deg(phi))),
+  });
+  const forearmDir = (h) => { const [a, b] = h.forearmWorld(); return b.sub(a).normalize(); };
+  const palmDir = (h) => {
+    h.holder.updateMatrixWorld(true);
+    return h.frame.back.clone().negate().transformDirection(h.arm.matrixWorld);
   };
-  const gN = gPads.reduce((acc, p) => acc.add(p.n), new THREE.Vector3()).normalize();
-  const knuckles = [0, 1, 2, 3].map((i) => giver.at(`${FN[i]}-phalanx-proximal`)).reduce((a, b) => a.add(b), new THREE.Vector3()).multiplyScalar(0.25);
-  const giverLocal = (theta) => {
-    // frame.across points to the pinky side; the notes run the other way, out past the index
-    let a = giver.frame.across.clone().negate();
-    a = a.sub(gN.clone().multiplyScalar(a.dot(gN))).normalize().applyAxisAngle(gN, THREE.MathUtils.degToRad(theta));
-    const w = new THREE.Vector3().crossVectors(gN, a).normalize();
-    const toTips = w.dot(giver.frame.fwd) > 0 ? w : w.clone().negate();
-    const sPinky = g0.pads[3].p.clone().sub(g0.P).dot(a);
-    const sKnuckle = knuckles.clone().sub(g0.P).dot(toTips);
-    let centre = g0.P.clone()
-      .add(a.clone().multiplyScalar(sPinky - 0.014 + NOTE_W / 2))
-      .add(toTips.clone().multiplyScalar(sKnuckle + 0.004 + NOTE_H / 2));
-    const top = clearPlane(giver, g0.P, gN, a, centre);
-    centre = centre.add(gN.clone().multiplyScalar(top + STACK / 2 + 0.0004));
-    return { a, centre };
-  };
-
-  /* --- their grip --- */
-  const t0 = cardGrip(taker, POSES.takerHold.fingers, [0, 1], 'phalanx-intermediate', 0.75);
-  const tN = t0.n.clone();
-  const takerLocal = (theta) => {
-    // long side: from their fingertips back towards their wrist (the notes come in along their fingers)
-    let a = taker.frame.fwd.clone().negate();
-    a = a.sub(tN.clone().multiplyScalar(a.dot(tN))).normalize().applyAxisAngle(tN, THREE.MathUtils.degToRad(theta));
-    // they pinch the far end: grip 1.2 cm in from the edge, so the centre is towards you (−a)
-    let centre = t0.P.clone().sub(a.clone().multiplyScalar(NOTE_W / 2 - TAKE_IN));
-    const top = clearPlane(taker, t0.P, tN, a, centre);
-    centre = centre.add(tN.clone().multiplyScalar(top + STACK / 2 + 0.0004));
-    return { a, centre };
-  };
-
-  /* --- choose the grip angle and wrist bend that bring each arm in naturally --- */
-  const forearmDir = (h) => {
-    const [a, b] = h.forearmWorld();
-    return b.sub(a).normalize();
-  };
-  // How deep the fingers, palm and forearm (not the thumb, posed later) sink into the notes' slab.
-  const ZW = new THREE.Vector3().crossVectors(X, N).normalize();
-  function intrusion(h) {
+  function intrusion(h, X, N) {
+    const ZW = new THREE.Vector3().crossVectors(X, N).normalize();
     let worst = 0;
     const caps = [...FINGER_CAPSULES, { joints: ['wrist', 'middle-finger-metacarpal'], r: 0.014 }]
       .map((c) => ({ a: h.world(c.joints[0]), b: h.world(c.joints[1]), r: c.r }));
@@ -207,68 +171,120 @@ export async function createAnim(scene, assetBase) {
     }
     return Math.max(0, worst - 0.0008);
   }
-  function bestPlacement(h, local, n, worldN, want, maxTheta) {
-    let best = null;
-    for (let theta = -maxTheta; theta <= maxTheta; theta += 5) {
-      const L = local(theta);
-      h.alignTo(L.centre, L.a, n, C, X, worldN);
-      for (let side = -35; side <= 35; side += 7) {
-        for (let lift = -60; lift <= 60; lift += 10) {
-          h.setWristBend(side, lift);
-          const d = forearmDir(h);
-          // prefer the wanted direction, a wrist that is not bent much, and nothing inside the notes
-          const score = d.dot(want) - 0.002 * (Math.abs(side) + Math.abs(lift)) - 0.001 * Math.abs(theta) - 20 * intrusion(h);
-          if (!best || score > best.score) best = { score, theta, side, lift, L };
-        }
+
+  /* --- your grip: search finger curl, the notes' lean and the grip's turn in the plane,
+         with the wrist straight; want the palm facing left and the arm coming up from below. --- */
+  const giverLocal = (prox, theta) => {
+    giver.setPose({ fingers: giverFingers(prox) });
+    const { P, n } = pads(giver, [0, 1, 2, 3]);
+    // up the notes = towards the index finger (frame.across points to the pinky)
+    let a = giver.frame.across.clone().negate();
+    a = a.sub(n.clone().multiplyScalar(a.dot(n))).normalize().applyAxisAngle(n, deg(theta));
+    const w = new THREE.Vector3().crossVectors(n, a).normalize();
+    const pinky = giver.pad(`${FN[3]}-phalanx-proximal`, 0.5, 0).p;
+    const knuckles = FN.map((f) => giver.at(`${f}-phalanx-proximal`)).reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(0.25);
+    const tips = FN.map((f) => giver.at(`${f}-tip`)).reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(0.25);
+    const toTips = tips.clone().sub(knuckles).dot(w) > 0 ? w.clone() : w.clone().negate();
+    // bottom edge just below the pinky; the near edge at the knuckles, the notes running out over the fingers
+    let centre = P.clone().add(a.clone().multiplyScalar(pinky.clone().sub(P).dot(a) - 0.014 + NOTE_W / 2));
+    centre = centre.add(toTips.clone().multiplyScalar(knuckles.clone().sub(centre).dot(toTips) + 0.006 + NOTE_H / 2));
+    const top = clearPlane(giver, P, n, a, centre);
+    centre = centre.add(n.clone().multiplyScalar(top + STACK / 2 + 0.0004));
+    return { prox, theta, a, n, centre, P };
+  };
+  let gBest = null;
+  for (const prox of [-85, -92]) {
+    for (let theta = -15; theta <= 15; theta += 5) {
+      const L = giverLocal(prox, theta);
+      for (const phi of [0, 10, 20, 25, 30]) {
+        const { X, N } = notesFrame(phi);
+        giver.alignTo(L.centre, L.a, L.n, C, X, N);
+        // also: how squarely the notes face the camera (45° above), so they read clearly
+        const score = forearmDir(giver).dot(new THREE.Vector3(0, -0.3, 1).normalize())
+          + 0.8 * palmDir(giver).dot(LEFT) + 0.6 * N.dot(TO_CAMERA) - 20 * intrusion(giver, X, N) - 0.002 * Math.abs(theta);
+        if (!gBest || score > gBest.score) gBest = { score, phi, L };
       }
     }
-    h.alignTo(best.L.centre, best.L.a, n, C, X, worldN);
-    h.setWristBend(best.side, best.lift);
-    return best;
   }
-  giver.setPose(POSES.giverHold.thumb ? POSES.giverHold : { fingers: POSES.giverHold.fingers });
-  const gBest = bestPlacement(giver, giverLocal, gN, N, new THREE.Vector3(0.12, -0.35, 1).normalize(), 35);
-  taker.setPose({ fingers: POSES.takerHold.fingers });
-  const tBest = bestPlacement(taker, takerLocal, tN, N.clone().negate(), new THREE.Vector3(0.12, 0.3, -1).normalize(), 45);
+  const { X, N } = notesFrame(gBest.phi);
+  const gL = giverLocal(gBest.L.prox, gBest.L.theta);
 
-  /* --- thumbs: solved to press on the other face --- */
-  if (!POSES.giverHold.thumb) {
-    const mid = gBest.L.centre;
-    // press on the face over the index and middle fingers, a little in from the bottom edge
-    const target = g0.pads[0].p.clone().lerp(g0.pads[1].p, 0.5).add(gBest.L.a.clone().multiplyScalar(0.008));
-    const onFace = mid.clone().add(target.sub(mid).sub(gN.clone().multiplyScalar(target.clone().sub(mid).dot(gN))));
-    const r = giver.solveThumb(POSES.giverHold.fingers, () => onFace.clone().add(gN.clone().multiplyScalar(STACK / 2 + THUMB_R + 0.0018)),
-      { starts: 60, avoid: thumbAvoid(giver, mid, gN, gBest.L.a) });
+  /* --- their grip: same idea, mirrored; fingers on the face towards you, thumb behind. --- */
+  const takerLocal = (prox, theta) => {
+    taker.setPose({ fingers: takerFingers(prox) });
+    const { P, n } = pads(taker, [0, 1]);
+    let a = taker.frame.across.clone().negate(); // up the notes = towards their index finger
+    a = a.sub(n.clone().multiplyScalar(a.dot(n))).normalize().applyAxisAngle(n, deg(theta));
+    const index = taker.pad(`${FN[0]}-phalanx-proximal`, 0.5, 0).p;
+    const w = new THREE.Vector3().crossVectors(n, a).normalize();
+    const knuckles = [0, 1].map((i) => taker.at(`${FN[i]}-phalanx-proximal`)).reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(0.5);
+    const tips = [0, 1].map((i) => taker.at(`${FN[i]}-tip`)).reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(0.5);
+    const toTips = tips.clone().sub(knuckles).dot(w) > 0 ? w.clone() : w.clone().negate();
+    // their index 1.4 cm below the top edge; the notes' near edge at their knuckles
+    let centre = P.clone().add(a.clone().multiplyScalar(index.clone().sub(P).dot(a) + 0.01 - NOTE_W / 2));
+    centre = centre.add(toTips.clone().multiplyScalar(knuckles.clone().sub(centre).dot(toTips) + 0.006 + NOTE_H / 2));
+    const top = clearPlane(taker, P, n, a, centre);
+    centre = centre.add(n.clone().multiplyScalar(top + STACK / 2 + 0.0004));
+    return { prox, theta, a, n, centre, P };
+  };
+  let tBest = null;
+  const RIGHT = new THREE.Vector3(1, 0, 0);
+  for (const prox of [-85, -92]) {
+    for (let theta = -15; theta <= 15; theta += 5) {
+      const L = takerLocal(prox, theta);
+      taker.alignTo(L.centre, L.a, L.n, C, X, N.clone().negate());
+      const score = forearmDir(taker).dot(new THREE.Vector3(0, 0.35, -1).normalize())
+        + 0.8 * palmDir(taker).dot(RIGHT) - 20 * intrusion(taker, X, N) - 0.002 * Math.abs(theta);
+      if (!tBest || score > tBest.score) tBest = { score, L };
+    }
+  }
+  const tL = takerLocal(tBest.L.prox, tBest.L.theta);
+
+  /* --- thumbs --- */
+  // The thumb presses the face opposite the given fingers' middle segments (towards the fingertips),
+  // where a thumb naturally meets fingers bent at the knuckles.
+  const thumbOnFace = (h, L, list) => {
+    const target = list.map((i) => h.pad(`${FN[i]}-phalanx-intermediate`, 0.6, 0).p).reduce((s, p) => s.add(p), new THREE.Vector3()).multiplyScalar(1 / list.length);
+    const rel = target.clone().sub(L.centre);
+    const onFace = L.centre.clone().add(rel.sub(L.n.clone().multiplyScalar(rel.dot(L.n))));
+    return onFace.add(L.n.clone().multiplyScalar(STACK / 2 + THUMB_R + 0.0018));
+  };
+  if (!POSES.giverHold) {
+    const fingers = giverFingers(gL.prox);
+    giver.setPose({ fingers });
+    const goal = thumbOnFace(giver, gL, [1, 2]);
+    const r = giver.solveThumb(fingers, () => goal, { starts: 80, wide: true, avoid: thumbAvoid(giver, gL.centre, gL.n, gL.a) });
     POSES.giverHold = r.pose;
     giver.solved = r.mm;
   }
   if (!POSES.giverRelease) {
     giver.setPose(POSES.giverHold);
-    const away = giver.at('thumb-tip').add(gN.clone().multiplyScalar(0.014));
-    POSES.giverRelease = giver.solveThumb(POSES.giverHold.fingers, () => away, { seed: POSES.giverHold.thumb }).pose;
+    const away = giver.at('thumb-tip').add(gL.n.clone().multiplyScalar(0.014));
+    POSES.giverRelease = giver.solveThumb(POSES.giverHold.fingers, () => away, { seed: POSES.giverHold.thumb, wide: true }).pose;
   }
-  if (!POSES.takerHold.thumb) {
-    const mid = tBest.L.centre.clone().add(tBest.L.a.clone().multiplyScalar(NOTE_W / 2 - TAKE_IN)); // the grip spot
-    const target = t0.pads[0].p.clone().lerp(t0.pads[1].p, 0.5);
-    const onFace = mid.clone().add(target.sub(mid).sub(tN.clone().multiplyScalar(target.clone().sub(mid).dot(tN))));
-    const r = taker.solveThumb(POSES.takerHold.fingers, () => onFace.clone().add(tN.clone().multiplyScalar(STACK / 2 + THUMB_R + 0.0004)),
-      { starts: 60, avoid: thumbAvoid(taker, tBest.L.centre, tN, tBest.L.a) });
+  if (!POSES.takerHold) {
+    const fingers = takerFingers(tL.prox);
+    taker.setPose({ fingers });
+    const goal = thumbOnFace(taker, tL, [0, 1]);
+    const r = taker.solveThumb(fingers, () => goal, { starts: 80, wide: true, avoid: thumbAvoid(taker, tL.centre, tL.n, tL.a) });
     POSES.takerHold = r.pose;
     taker.solved = r.mm;
   }
-  if (!POSES.takerReady) {
+  if (!POSES.takerReach) {
+    // fingers as they will hold, thumb 1.5 cm further back so the notes can slide in between
     taker.setPose(POSES.takerHold);
-    const away = taker.at('thumb-tip').add(tN.clone().multiplyScalar(0.015));
-    POSES.takerReady = taker.solveThumb(POSES.takerHold.fingers, () => away, { seed: POSES.takerHold.thumb }).pose;
+    const away = taker.at('thumb-tip').add(tL.n.clone().multiplyScalar(0.015));
+    POSES.takerReach = taker.solveThumb(POSES.takerHold.fingers, () => away, { seed: POSES.takerHold.thumb, wide: true }).pose;
   }
 
   // Final placements at the hand-off.
   giver.setPose(POSES.giverHold);
-  giver.alignTo(gBest.L.centre, gBest.L.a, gN, C, X, N);
+  giver.alignTo(gL.centre, gL.a, gL.n, C, X, N);
   const giverAt = { p: giver.holder.position.clone(), q: giver.holder.quaternion.clone() };
   taker.setPose(POSES.takerHold);
-  taker.alignTo(tBest.L.centre, tBest.L.a, tN, C, X, N.clone().negate());
+  taker.alignTo(tL.centre, tL.a, tL.n, C, X, N.clone().negate());
   const takerAt = { p: taker.holder.position.clone(), q: taker.holder.quaternion.clone() };
+  const giverArm = forearmDir(giver), takerArm = forearmDir(taker);
 
   /* --- notes: built at the hand-off, carried by you, then by them --- */
   const notes = new THREE.Group();
@@ -284,17 +300,20 @@ export async function createAnim(scene, assetBase) {
   const notesInGiver = holderInv(giverAt);
   const notesInTaker = holderInv(takerAt);
 
-  /* --- paths: straight lines --- */
+  /* --- paths: straight lines along each forearm --- */
   const shift = (at, d) => ({ p: at.p.clone().add(d), q: at.q.clone() });
-  // You come straight up from the bottom (along the notes' long side, so they slide in between
-  // their fingers and thumb), and drop back the same way.
-  const giverFrom = shift(giverAt, X.clone().multiplyScalar(-0.34));
-  const giverTo = shift(giverAt, X.clone().multiplyScalar(-0.36).add(N.clone().multiplyScalar(-0.004)));
-  // They come straight down from the top and wait with fingers 7 mm above where the notes will be,
-  // then settle onto them; they leave straight up the way they came.
-  const takerReady = shift(takerAt, N.clone().multiplyScalar(0.007));
-  const takerFrom = shift(takerReady, X.clone().multiplyScalar(0.32).add(N.clone().multiplyScalar(0.03)));
-  const takerTo = shift(takerAt, X.clone().multiplyScalar(0.34).add(N.clone().multiplyScalar(0.03)));
+  const giverFrom = shift(giverAt, giverArm.clone().multiplyScalar(0.34));
+  // Letting go: slide straight down off the notes (fingers along the back), then back the way you came.
+  const giverDown = shift(giverAt, X.clone().multiplyScalar(-0.085));
+  const giverTo = shift(giverDown, giverArm.clone().multiplyScalar(0.34));
+  // Their hand comes in high, palm turned 35° (diagonal, ready to receive), turns sideways as it
+  // comes down to just above the notes, then slides straight down onto them and closes.
+  const reachTurn = new THREE.Quaternion().setFromAxisAngle(takerArm, deg(35));
+  const UPV = X.clone(); // straight up the notes
+  const takerAbove = shift(takerAt, UPV.clone().multiplyScalar(0.07)); // sideways, clear of the top edge
+  const takerReady = { p: takerAt.p.clone().add(UPV.clone().multiplyScalar(0.12)), q: takerAt.q.clone().premultiply(reachTurn) };
+  const takerFrom = shift(takerReady, takerArm.clone().multiplyScalar(0.3).add(new THREE.Vector3(0, 0.04, 0)));
+  const takerTo = shift(takerAt, takerArm.clone().multiplyScalar(0.32).add(new THREE.Vector3(0, 0.06, 0)));
 
   const place = (h, a, b, k) => {
     h.holder.position.lerpVectors(a.p, b.p, k);
@@ -303,27 +322,30 @@ export async function createAnim(scene, assetBase) {
   };
 
   function at(t) {
-    // Them
-    const kIn = ease.out(seg(t, ...T.takerIn));
-    const kSettle = ease.inOut(seg(t, ...T.settle));
-    const kOut = ease.in(seg(t, ...T.takerOut));
-    if (kOut > 0) place(taker, takerAt, takerTo, kOut);
-    else if (kSettle > 0) place(taker, takerReady, takerAt, kSettle);
-    else place(taker, takerFrom, takerReady, kIn);
-    let tp = mixPose(POSES.takerRelaxed, POSES.takerReady, ease.inOut(seg(t, T.takerIn[0] + 0.1, T.takerIn[1])));
-    tp = mixPose(tp, POSES.takerHold, ease.inOut(seg(t, ...T.grip)));
-    taker.setPose(tp);
-    taker.holder.visible = t > T.takerIn[0] && kOut < 1;
-
     // You
     const gIn = ease.out(seg(t, ...T.giverIn));
+    const gDown = ease.inOut(seg(t, ...T.giverDown));
     const gOut = ease.in(seg(t, ...T.giverOut));
-    if (gOut > 0) place(giver, giverAt, giverTo, gOut);
+    if (gOut > 0) place(giver, giverDown, giverTo, gOut);
+    else if (gDown > 0) place(giver, giverAt, giverDown, gDown);
     else place(giver, giverFrom, giverAt, gIn);
     giver.setPose(mixPose(POSES.giverHold, POSES.giverRelease, ease.out(seg(t, ...T.release))));
     giver.holder.visible = t > T.giverIn[0] && gOut < 1;
 
-    // The notes follow you until their thumb has closed, then them.
+    // Them
+    const kIn = ease.out(seg(t, ...T.takerIn));
+    const kTurn = ease.inOut(seg(t, ...T.takerTurn));
+    const kDown = ease.inOut(seg(t, ...T.takerDown));
+    const kGrip = ease.inOut(seg(t, ...T.grip));
+    const kOut = ease.in(seg(t, ...T.takerOut));
+    if (kOut > 0) place(taker, takerAt, takerTo, kOut);
+    else if (kDown > 0) place(taker, takerAbove, takerAt, kDown);
+    else if (kTurn > 0) place(taker, takerReady, takerAbove, kTurn);
+    else place(taker, takerFrom, takerReady, kIn);
+    taker.setPose(mixPose(POSES.takerReach, POSES.takerHold, kGrip));
+    taker.holder.visible = t > T.takerIn[0] && kOut < 1;
+
+    // The notes stay with you until their thumb has closed, then go with them.
     const holder = t < T.grip[1] ? giver : taker;
     const local = holder === giver ? notesInGiver : notesInTaker;
     holder.holder.updateMatrixWorld(true);
@@ -412,6 +434,6 @@ export async function createAnim(scene, assetBase) {
     still: T.grip[1] + 0.02, // the moment that best shows the hand-off (reduced-motion still)
     hands: { taker, giver }, notes,
     layout: { noteCentre: C },
-    solved: { giver: gBest, taker: tBest, giverMiss: giver.solved, takerMiss: taker.solved },
+    solved: { giver: { prox: gL.prox, theta: gL.theta, phi: gBest.phi }, taker: { prox: tL.prox, theta: tL.theta }, giverMiss: giver.solved, takerMiss: taker.solved },
   };
 }

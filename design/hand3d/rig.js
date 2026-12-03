@@ -253,8 +253,12 @@ export class Hand {
   }
 
   /* Thumb angles (and optionally index curl) that bring the thumb tip to target() (model space). */
-  solveThumb(fingers, target, { index = false, indexLim = [[-70, 0], [-80, 0], [-60, 0]], starts = 30, avoid = null, seed = null } = {}) {
-    const lim = [[-60, 60], [-60, 60], [-60, 60], [-50, 30], [-30, 50], [-30, 30], [-30, 30], [-30, 60]];
+  solveThumb(fingers, target, { index = false, indexLim = [[-70, 0], [-80, 0], [-60, 0]], starts = 30, avoid = null, seed = null, wide = false } = {}) {
+    // `wide` allows the thumb to reach across in front of the fingers (opposition), with a small
+    // cost on big angles so it stays natural.
+    const lim = wide
+      ? [[-90, 90], [-90, 90], [-80, 80], [-80, 40], [-40, 80], [-40, 40], [-40, 40], [-40, 90]]
+      : [[-60, 60], [-60, 60], [-60, 60], [-50, 30], [-30, 50], [-30, 30], [-30, 30], [-30, 60]];
     if (index) lim.push(...indexLim);
     const mk = (v) => ({
       fingers: index ? [[v[8], v[9], v[10], fingers[0][3] || 0], ...fingers.slice(1)] : fingers,
@@ -263,7 +267,7 @@ export class Hand {
     const cost = (v) => {
       this.setPose(mk(v));
       let pen = 0;
-      v.forEach((x, i) => { pen += Math.max(0, lim[i][0] - x, x - lim[i][1]) * 0.002; });
+      v.forEach((x, i) => { pen += Math.max(0, lim[i][0] - x, x - lim[i][1]) * 0.002 + (wide ? Math.abs(x) * 0.00002 : 0); });
       if (avoid) pen += avoid();
       return this.at('thumb-tip').distanceTo(target()) + pen;
     };
