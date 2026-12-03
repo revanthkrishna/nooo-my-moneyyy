@@ -18,7 +18,7 @@ To try detection without buying anything, serve the test pages and open the inde
 npm run serve
 ```
 
-Then visit <http://127.0.0.1:8787/test/pages/>. Each page says whether it should play the animation.
+Then visit <http://127.0.0.1:8787/test/pages/>. Each page says whether it should play the animation. The server tells the browser not to cache, so a normal reload always shows your latest changes.
 
 ## How purchase detection works
 
