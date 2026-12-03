@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3D scene test</title>
+<style>
+  body { margin: 0; padding: 16px; background: #F4F1EA; font: 13px system-ui, sans-serif; color: #333; }
+  .grid { display: flex; flex-wrap: wrap; gap: 12px; }
+  figure { margin: 0; background: #fff; border-radius: 10px; overflow: hidden; }
+  figcaption { padding: 4px 10px 8px; }
+  canvas { display: block; }
+  body.bare { padding: 0; background: transparent; }
+  body.bare figure { border-radius: 0; background: transparent; }
+  body.bare figcaption { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script type="module">
+import * as THREE from 'three';
+import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+import { loadHand, COLORS } from './rig.js';
+
+const params = new URLSearchParams(location.search);
+const W = Number(params.get('w') || 480);
+const Hh = Number(params.get('h') || 360);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(2);
+renderer.setSize(W, Hh);
+renderer.setClearColor(0xffffff, 0);
+let effect = new OutlineEffect(renderer, { defaultThickness: 0.012, defaultColor: [0.008, 0.008, 0.008] });
+
+const scene = new THREE.Scene();
+scene.add(new THREE.AmbientLight(0xffffff, 1.6));
+const sun = new THREE.DirectionalLight(0xffffff, 1.6);
+sun.position.set(-0.3, 1, 0.5);
+scene.add(sun);
+
+// Eye-line camera: looking down at the table at `elev` degrees.
+const cam = new THREE.PerspectiveCamera(30, W / Hh, 0.05, 10);
+function setCamera(elev = 45, dist = 0.75, target = [0, 0, 0]) {
+  const e = THREE.MathUtils.degToRad(elev);
+  cam.position.set(target[0], target[1] + Math.sin(e) * dist, target[2] + Math.cos(e) * dist);
+  cam.lookAt(...target);
+}
+setCamera();
+
+const hands = {
+  taker: await loadHand('right'),   // the other person's right hand, from the far side
+  giver: await loadHand('right'),   // your right hand, from the near side
+  wallet: await loadHand('left'),   // your left hand, holding the wallet
+};
+for (const h of Object.values(hands)) scene.add(h.holder);
+
+// place: [x, y, z] metres on the table, yaw (deg; 0 = fingers to the right, 90 = away from you,
+// -90 = towards you), roll (deg about the finger axis; 0 = palm down, 180 = palm up), pitch (deg; + = fingers up).
+function place(h, { pos = [0, 0, 0], yaw = 0, roll = 0, pitch = 0, visible = true }) {
+  const d = THREE.MathUtils.degToRad;
+  h.holder.visible = visible;
+  h.holder.position.set(...pos);
+  h.holder.quaternion.setFromEuler(new THREE.Euler(d(roll), d(yaw), d(pitch), 'YXZ'));
+  h.holder.updateMatrixWorld(true);
+}
+
+function render(label) {
+  renderer.setRenderTarget(null);
+  renderer.clear(true, true, true);
+  effect.render(scene, cam);
+  const out = document.createElement('canvas');
+  out.width = W * 2; out.height = Hh * 2;
+  out.style.width = W + 'px'; out.style.height = Hh + 'px';
+  out.getContext('2d').drawImage(renderer.domElement, 0, 0);
+  const fig = document.createElement('figure');
+  fig.append(out);
+  const cap = document.createElement('figcaption');
+  cap.textContent = label;
+  fig.append(cap);
+  document.getElementById('grid').append(fig);
+}
+
+window.S = { THREE, scene, cam, setCamera, hands, place, render, COLORS,
+  setInk: (t) => { effect = new OutlineEffect(renderer, { defaultThickness: t, defaultColor: [0.008, 0.008, 0.008] }); } };
+window.clearGrid = () => { document.getElementById('grid').innerHTML = ''; };
+
+// ?frame=handoff|wallet|open renders one test frame (add &bare for export).
+const { buildFrame } = await import('./frames.js');
+window.S.buildFrame = (n) => buildFrame(n, window.S);
+for (const f of (params.get('frame') || '').split(',').filter(Boolean)) {
+  buildFrame(f, window.S);
+  render(f);
+}
+if (params.has('bare')) document.body.classList.add('bare');
+document.title += ' · ready';
+</script>
+</body>
+</html>

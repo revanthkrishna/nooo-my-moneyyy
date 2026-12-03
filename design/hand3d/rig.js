@@ -1,0 +1,255 @@
+/* A posable 3D hand: loads a WebXR hand model, chains its joints, and exposes
+   pose-by-angles plus a placement frame that is the same for left and right hands.
+
+   Placement frame (the hand's `holder` group, before you move it):
+     fingers point +X, back of the hand faces +Y (up), so it lies flat, palm down.
+   Pose angles are degrees:
+     fingers: [[proximal, middle, tip, spread] x4]  index → pinky (negative = curl into the palm,
+              positive spread = away from the middle finger)
+     thumb:   [[x,y,z] metacarpal, [x,y,z] proximal, [x,y,z] tip]  (solved, not hand-tuned) */
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const FINGERS = ['index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'];
+const SEG = ['phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal'];
+const THUMB = ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal'];
+const deg = THREE.MathUtils.degToRad;
+
+export const COLORS = { INK: 0x161616, PAPER: 0xFFFDF7, NOTE: 0xE4F5EA, MINT: 0x62D3A1 };
+
+let ramp;
+export function toonRamp() {
+  if (ramp) return ramp;
+  ramp = new THREE.DataTexture(new Uint8Array([214, 214, 214, 255, 255, 255, 255, 255]), 2, 1);
+  ramp.minFilter = ramp.magFilter = THREE.NearestFilter;
+  ramp.needsUpdate = true;
+  return ramp;
+}
+export const toon = (color) => new THREE.MeshToonMaterial({ color, gradientMap: toonRamp() });
+
+const loader = new GLTFLoader();
+const cache = {};
+
+export async function loadHand(side = 'right', base = '../../assets/hands/') {
+  cache[side] = cache[side] || loader.loadAsync(`${base}${side}.glb`);
+  const gltf = await cache[side];
+  // Each hand needs its own copy of the skinned mesh and skeleton.
+  const { clone } = await import('three/addons/utils/SkeletonUtils.js');
+  return new Hand(clone(gltf.scene), side);
+}
+
+export class Hand {
+  constructor(root, side) {
+    this.side = side;
+    this.root = root;
+    this.bones = {};
+    root.traverse((o) => {
+      if (o.isBone || /finger|thumb|wrist/.test(o.name)) this.bones[o.name] = o;
+      if (o.isMesh) {
+        o.material = toon(COLORS.PAPER);
+        o.frustumCulled = false;
+      }
+    });
+    const b = this.bones;
+    this.arm = b.wrist.parent;
+    // The model ships every joint as a direct child of the armature: chain them.
+    root.updateMatrixWorld(true);
+    for (const f of ['thumb', ...FINGERS]) {
+      const chain = f === 'thumb'
+        ? ['metacarpal', 'phalanx-proximal', 'phalanx-distal', 'tip']
+        : ['metacarpal', 'phalanx-proximal', 'phalanx-intermediate', 'phalanx-distal', 'tip'];
+      let parent = b.wrist;
+      for (const seg of chain) {
+        parent.attach(b[`${f}-${seg}`]);
+        parent = b[`${f}-${seg}`];
+      }
+    }
+    this.rest = {};
+    for (const [n, bone] of Object.entries(b)) this.rest[n] = bone.quaternion.clone();
+
+    // Hand frame in model space: forward (wrist → knuckles), side (pinky → index), back of hand.
+    const at = (n) => this.at(n);
+    const fwd = at('middle-finger-phalanx-proximal').sub(at('wrist')).normalize();
+    const side_ = at('index-finger-phalanx-proximal').sub(at('pinky-finger-phalanx-proximal')).normalize();
+    let back = new THREE.Vector3().crossVectors(fwd, side_).normalize();
+    if (side === 'left') back.negate();
+    const across = new THREE.Vector3().crossVectors(fwd, back).normalize();
+    back = new THREE.Vector3().crossVectors(across, fwd).normalize();
+    this.frame = { fwd, back, across };
+    // Bend direction checks (the left model may be mirrored).
+    this.curlSign = 1;
+    this.setPose({ fingers: [[-30]] });
+    const t1 = at('index-finger-tip');
+    this.setPose({});
+    const t0 = at('index-finger-tip');
+    if (t1.sub(t0).dot(back) > 0) this.curlSign = -1;
+    this.spreadSign = 1;
+    this.setPose({ fingers: [[0, 0, 0, 15]] });
+    const s1 = at('index-finger-tip');
+    this.setPose({});
+    if (s1.sub(t0).dot(side_) < 0) this.spreadSign = -1;
+
+    // Palm-side direction of every bone in its own frame, measured at rest (for pad()).
+    this._palmLocal = {};
+    for (const [n, bone] of Object.entries(b)) {
+      this._palmLocal[n] = back.clone().negate().applyQuaternion(this._armQuat(bone).invert());
+    }
+
+    // base: model space → placement frame (fingers +X, back +Y).
+    const m = new THREE.Matrix4().makeBasis(fwd, back, across).invert();
+    this.base = new THREE.Group();
+    this.base.quaternion.setFromRotationMatrix(m);
+    this.base.add(root);
+    // Put the wrist-to-knuckle centre at the origin.
+    this.base.updateMatrixWorld(true);
+    const palm = at('middle-finger-metacarpal');
+    root.position.sub(palm);
+    this.holder = new THREE.Group();
+    this.holder.add(this.base);
+    this.props = new THREE.Group();
+    this.arm.add(this.props);
+  }
+
+  // A bone's rotation relative to the armature.
+  _armQuat(bone) {
+    return bone.getWorldQuaternion(new THREE.Quaternion())
+      .premultiply(this.arm.getWorldQuaternion(new THREE.Quaternion()).invert());
+  }
+
+  // Joint position in model (armature) space.
+  at(name) {
+    return this.arm.worldToLocal(this.bones[name].getWorldPosition(new THREE.Vector3()));
+  }
+
+  /* The pad of a finger segment: a point on the skin of its palm side, and the direction the pad faces.
+     `seg` e.g. 'index-finger-phalanx-distal'; `t` = how far along the segment (0 = base, 1 = next joint);
+     `skin` = distance from the joint line to the skin (m). Model space. */
+  pad(seg, t = 0.6, skin = 0.0075) {
+    const bone = this.bones[seg];
+    const next = bone.children.find((c) => c.isBone || /finger|thumb/.test(c.name));
+    const a = this.at(seg), b = this.at(next.name);
+    const q = this._armQuat(bone);
+    const n = this._palmLocal[seg].clone().applyQuaternion(q).normalize();
+    const p = a.lerp(b, t).add(n.clone().multiplyScalar(skin));
+    return { p, n };
+  }
+
+  /* Signed distances (m) of sample points along every finger and the thumb from a plane (point c, normal n),
+     counted only where the point lies within the note's extent. Used to keep fingers out of the notes. */
+  sides(c, n, x, halfW, halfH, skin = 0.007) {
+    const z = new THREE.Vector3().crossVectors(x, n).normalize();
+    const out = { thumb: [], fingers: [] };
+    for (const f of ['thumb', ...FINGERS]) {
+      const chain = f === 'thumb' ? [...THUMB, 'thumb-tip'] : [`${f}-phalanx-proximal`, `${f}-phalanx-intermediate`, `${f}-phalanx-distal`, `${f}-tip`];
+      for (let i = 0; i < chain.length - 1; i++) {
+        const a = this.at(chain[i]), b = this.at(chain[i + 1]);
+        for (const t of [0, 0.5, 1]) {
+          const p = a.clone().lerp(b, t).sub(c);
+          if (Math.abs(p.dot(x)) > halfW + skin || Math.abs(p.dot(z)) > halfH + skin) continue;
+          (f === 'thumb' ? out.thumb : out.fingers).push(p.dot(n));
+        }
+      }
+    }
+    return out;
+  }
+
+  // Model-space frame → world matrix helpers.
+  modelToWorld() {
+    this.holder.updateMatrixWorld(true);
+    return this.arm.matrixWorld.clone();
+  }
+
+  /* Move the holder so that a frame given in model space (centre c, axes x, n) lands on a world frame (C, X, N). */
+  alignTo(c, x, n, C, X, N) {
+    this.holder.position.set(0, 0, 0);
+    this.holder.quaternion.identity();
+    this.holder.updateMatrixWorld(true);
+    const L = this.arm.matrixWorld.clone(); // arm → world with holder at identity
+    const zl = new THREE.Vector3().crossVectors(x, n).normalize();
+    const Zw = new THREE.Vector3().crossVectors(X, N).normalize();
+    const local = new THREE.Matrix4().makeBasis(x.clone().normalize(), n.clone().normalize(), zl).setPosition(c);
+    const target = new THREE.Matrix4().makeBasis(X.clone().normalize(), N.clone().normalize(), Zw).setPosition(C);
+    const M = target.multiply(local.invert()).multiply(L.invert());
+    M.decompose(this.holder.position, this.holder.quaternion, new THREE.Vector3());
+    this.holder.updateMatrixWorld(true);
+  }
+
+  // Joint position in world space.
+  world(name) {
+    return this.bones[name].getWorldPosition(new THREE.Vector3());
+  }
+
+  setPose(pose = {}) {
+    const b = this.bones;
+    for (const [n, q] of Object.entries(this.rest)) b[n].quaternion.copy(q);
+    const rot = (name, x = 0, y = 0, z = 0) => {
+      b[name].quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(deg(x), deg(y), deg(z), 'XYZ')));
+    };
+    const cs = this.curlSign, ss = this.spreadSign;
+    (pose.fingers || []).forEach((f, i) => {
+      const [p = 0, mid = 0, d = 0, s = 0] = f;
+      rot(`${FINGERS[i]}-${SEG[0]}`, p * cs, s * ss, 0);
+      rot(`${FINGERS[i]}-${SEG[1]}`, mid * cs);
+      rot(`${FINGERS[i]}-${SEG[2]}`, d * cs);
+    });
+    (pose.thumb || []).forEach((r, i) => rot(THUMB[i], ...r));
+    this.root.updateMatrixWorld(true);
+  }
+
+  /* Thumb angles (and optionally index curl) that bring the thumb tip to target() (model space). */
+  solveThumb(fingers, target, { index = false, indexLim = [[-70, 0], [-80, 0], [-60, 0]], starts = 30, avoid = null } = {}) {
+    const lim = [[-60, 60], [-60, 60], [-60, 60], [-50, 30], [-30, 50], [-30, 30], [-30, 30], [-30, 60]];
+    if (index) lim.push(...indexLim);
+    const mk = (v) => ({
+      fingers: index ? [[v[8], v[9], v[10], fingers[0][3] || 0], ...fingers.slice(1)] : fingers,
+      thumb: [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], 0]],
+    });
+    const cost = (v) => {
+      this.setPose(mk(v));
+      let pen = 0;
+      v.forEach((x, i) => { pen += Math.max(0, lim[i][0] - x, x - lim[i][1]) * 0.002; });
+      if (avoid) pen += avoid();
+      return this.at('thumb-tip').distanceTo(target()) + pen;
+    };
+    let best = null;
+    for (let s = 0; s < starts; s++) {
+      let v = lim.map(([a, bb]) => a + Math.random() * (bb - a));
+      let c = cost(v);
+      for (let step = 16; step > 0.25;) {
+        let imp = false;
+        for (let i = 0; i < v.length; i++) for (const d of [step, -step]) {
+          const w = v.slice(); w[i] += d;
+          const cc = cost(w);
+          if (cc < c) { c = cc; v = w; imp = true; }
+        }
+        if (!imp) step /= 2;
+      }
+      if (!best || c < best.c) best = { c, v };
+    }
+    const pose = mk(best.v.map(Math.round));
+    this.setPose(pose);
+    return { pose, mm: +(best.c * 1000).toFixed(1) };
+  }
+}
+
+/* ---------- Props ---------- */
+
+// A box oriented by a basis (x = long side, y = thin side, z = short side), centred at c.
+export function slab(parent, w, t, h, color, [x, y, z], c) {
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, t, h), toon(color));
+  m.matrixAutoUpdate = false;
+  m.matrix.makeBasis(x, y, z).setPosition(c);
+  parent.add(m);
+  return m;
+}
+
+// A banknote: ink card with a slightly smaller mint face on each side (mint note, black border).
+export function note(parent, x, n, z, c, w = 0.11, h = 0.05) {
+  const g = new THREE.Group();
+  slab(g, w, 0.0008, h, COLORS.INK, [x, n, z], c);
+  for (const s of [1, -1]) {
+    slab(g, w - 0.005, 0.0004, h - 0.005, COLORS.NOTE, [x, n, z], c.clone().add(n.clone().multiplyScalar(s * 0.0006)));
+  }
+  parent.add(g);
+  return g;
+}
