@@ -73,7 +73,7 @@ export class Hand {
     const side_ = at('index-finger-phalanx-proximal').sub(at('pinky-finger-phalanx-proximal')).normalize();
     let back = new THREE.Vector3().crossVectors(fwd, side_).normalize();
     if (side === 'left') back.negate();
-    const across = new THREE.Vector3().crossVectors(fwd, back).normalize();
+    const across = new THREE.Vector3().crossVectors(fwd, back).normalize(); // towards the pinky side
     back = new THREE.Vector3().crossVectors(across, fwd).normalize();
     this.frame = { fwd, back, across };
     // Bend direction checks (the left model may be mirrored).
@@ -115,9 +115,11 @@ export class Hand {
   addForearm({ length = 0.3, wristR = 0.024, elbowR = 0.033, sleeve = null, cuff = 0.1 } = {}) {
     if (this.forearm) this.arm.remove(this.forearm);
     this.setPose({});
+    // The forearm hangs off a pivot at the wrist, so the wrist can bend (setWristBend).
     const g = new THREE.Group();
     const dir = this.frame.fwd.clone().negate(); // from the wrist towards the elbow
     const start = this.at('wrist').add(this.frame.fwd.clone().multiplyScalar(0.012));
+    g.position.copy(start);
     const piece = (from, to, r0, r1, color) => {
       const len = to - from;
       const geo = new THREE.CylinderGeometry(r1, r0, len, 28, 1, true);
@@ -125,7 +127,7 @@ export class Hand {
       // Cylinder axis is +Y: point it along `dir`, flatten across the back of the hand.
       const basis = new THREE.Matrix4().makeBasis(this.frame.across.clone().multiplyScalar(1.15), dir, this.frame.back.clone().multiplyScalar(0.78));
       m.matrixAutoUpdate = false;
-      m.matrix.copy(basis).setPosition(start.clone().add(dir.clone().multiplyScalar(from + len / 2)));
+      m.matrix.copy(basis).setPosition(dir.clone().multiplyScalar(from + len / 2));
       m.frustumCulled = false;
       g.add(m);
     };
@@ -139,7 +141,29 @@ export class Hand {
     this.forearm = g;
     this.forearmInfo = { start, dir, length };
     this.arm.add(g);
+    this.setWristBend(0, 0);
     return g;
+  }
+
+  /* Bend the wrist: `side` turns the forearm sideways (towards the thumb is +), `lift` bends it
+     towards the back of the hand (+) or the palm (−). Degrees; a real wrist manages about ±30 / ±60. */
+  setWristBend(side = 0, lift = 0) {
+    if (!this.forearm) return;
+    const d = THREE.MathUtils.degToRad;
+    const q = new THREE.Quaternion().setFromAxisAngle(this.frame.back, d(side))
+      .multiply(new THREE.Quaternion().setFromAxisAngle(this.frame.across, d(lift)));
+    this.forearm.quaternion.copy(q);
+    this.wristBend = [side, lift];
+    this.root.updateMatrixWorld(true);
+  }
+
+  // The forearm as a capsule in world space (for collision checks): [wrist, a point 18 cm up the arm].
+  forearmWorld() {
+    const f = this.forearm;
+    f.updateMatrixWorld(true);
+    const a = new THREE.Vector3().setFromMatrixPosition(f.matrixWorld);
+    const b = this.forearmInfo.dir.clone().multiplyScalar(0.18).applyMatrix4(f.matrixWorld);
+    return [a, b];
   }
 
   // A bone's rotation relative to the armature.
@@ -269,8 +293,18 @@ export class Hand {
 /* ---------- Props ---------- */
 
 // A box oriented by a basis (x = long side, y = thin side, z = short side), centred at c.
-export function slab(parent, w, t, h, color, [x, y, z], c) {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, t, h), toon(color));
+// `bend` (m) curls the two long edges towards +y by that much, like a note gripped across its width.
+export function slab(parent, w, t, h, color, [x, y, z], c, bend = 0) {
+  const geo = new THREE.BoxGeometry(w, t, h, 1, 1, bend ? 10 : 1);
+  if (bend) {
+    const pos = geo.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      const k = pos.getZ(i) / (h / 2);
+      pos.setY(i, pos.getY(i) + bend * k * k);
+    }
+    geo.computeVertexNormals();
+  }
+  const m = new THREE.Mesh(geo, toon(color));
   m.matrixAutoUpdate = false;
   m.matrix.makeBasis(x, y, z).setPosition(c);
   parent.add(m);
@@ -281,12 +315,15 @@ export function slab(parent, w, t, h, color, [x, y, z], c) {
 // Notes live on layer 1 so the ink renderer can leave them out of the edge pass (their border
 // is part of the drawing), and they skip the outline hull too.
 export const NOTE_LAYER = 1;
-export function note(parent, x, n, z, c, w = 0.11, h = 0.05) {
+export function note(parent, x, n, z, c, w = 0.11, h = 0.05, bend = 0) {
   const g = new THREE.Group();
-  slab(g, w, 0.0008, h, COLORS.INK, [x, n, z], c);
+  slab(g, w, 0.0008, h, COLORS.INK, [x, n, z], c, bend);
   for (const s of [1, -1]) {
-    slab(g, w - 0.005, 0.0004, h - 0.005, COLORS.NOTE, [x, n, z], c.clone().add(n.clone().multiplyScalar(s * 0.0006)));
+    // the inner face follows the same curl, scaled to its slightly smaller width
+    const hb = (h - 0.005) / h;
+    slab(g, w - 0.005, 0.0004, h - 0.005, COLORS.NOTE, [x, n, z], c.clone().add(n.clone().multiplyScalar(s * 0.0006)), bend * hb * hb);
   }
+  g.userData = { w, h, bend };
   g.traverse((o) => {
     o.layers.set(NOTE_LAYER);
     if (o.material) o.material.userData.outlineParameters = { visible: false };

@@ -6,3 +6,4 @@ dist/
 *.pem
 .env
 design/out/
+design/reference/
