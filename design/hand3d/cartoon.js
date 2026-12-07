@@ -1,7 +1,7 @@
 /* A chunky cartoon hand, built in code (no model file), with joints that move like a real hand's.
 
-   Look: soft clay — rounded finger segments that blend smoothly into a rounded palm, a sleeve
-   with a white cuff. The surface is one smooth shape (a signed-distance field) turned into a mesh
+   Look: soft clay — rounded finger segments that blend smoothly into a rounded palm, one plain
+   sleeve. The surface is one smooth shape (a signed-distance field) turned into a mesh
    with marching cubes whenever the pose changes.
 
    Joints (right hand; back of the hand faces +Z, fingers point +Y, thumb on the −X side):
@@ -105,7 +105,7 @@ export class CartoonHand {
     this.mc.frustumCulled = false;
     this.root.add(this.mc);
 
-    // Sleeve with a rounded white cuff, down the forearm (−Y).
+    // Sleeve down the forearm (−Y).
     const lathe = (pts, color) => {
       const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 48),
         new THREE.MeshPhysicalMaterial({ color, roughness: 0.7, sheen: 0.4, sheenColor: 0xffffff }));
@@ -121,11 +121,10 @@ export class CartoonHand {
     };
     this.forearm = new THREE.Group();
     this.forearm.position.set(0, 0.004, -0.002);
-    const cuffMesh = lathe(band(0.034, 0, -0.017, 0.007), cuff);
-    const sleeveMesh = lathe(band(0.0385, -0.013, -0.36, 0.008), sleeve);
+    // one plain sleeve, starting just below the wrist
+    const sleeveMesh = lathe(band(0.0365, -0.004, -0.36, 0.009), sleeve);
     sleeveMesh.scale.set(1, 1, 0.82);
-    cuffMesh.scale.set(1, 1, 0.8);
-    this.forearm.add(cuffMesh, sleeveMesh);
+    this.forearm.add(sleeveMesh);
     this.root.add(this.forearm);
 
     this.setPose({});
@@ -223,7 +222,7 @@ export class CartoonHand {
     const e = p.clone().sub(c).multiply(new THREE.Vector3(1 / 0.022, 1 / 0.032, 1 / 0.017));
     const de = (e.length() - 1) * 0.017;
     d = smin(d, de, 0.012);
-    // wrist into the cuff
+    // wrist into the sleeve
     d = smin(d, sdCapsule(p, new THREE.Vector3(0, 0.01, -0.001), new THREE.Vector3(0, -0.012, -0.001), 0.025, 0.025), 0.014);
     return d;
   }

@@ -65,10 +65,13 @@ const mixPose = (a, b, k, perFinger = null) => {
   return out;
 };
 
-// A sampled curve (u → value) read with linear interpolation; made non-decreasing.
+// A sampled curve (u → value) read with linear interpolation; made non-decreasing and rescaled to
+// run exactly from 0 (open) to 1 (closed), so every finger starts the same.
 const curveFn = (us, vs) => {
-  const m = []; let best = 0;
+  const m = []; let best = -Infinity;
   for (const v of vs) { best = Math.max(best, v); m.push(best); }
+  const lo = m[0], hi = m[m.length - 1] - lo || 1;
+  for (let i = 0; i < m.length; i++) m[i] = (m[i] - lo) / hi;
   return (u) => {
     if (u <= us[0]) return m[0];
     for (let i = 1; i < us.length; i++) if (u <= us[i]) return lerp(m[i - 1], m[i], (u - us[i - 1]) / (us[i] - us[i - 1]));
@@ -154,7 +157,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   POSES.hold = giver.solveThumb(() => thumbOn, { start: POSES.hold.thumb, avoid: thumbClear }).pose;
   giver.setPose(POSES.hold, { surface: false });
   const gap = giver.thumbPad().sub(contact).dot(gn) * 2 - R_THUMB * 2; // ≈ notes' thickness
-  POSES.release = mixPose(POSES.hold, OPEN, 0.55);
+  POSES.release = mixPose(POSES.hold, OPEN, 0.85);
   POSES.release.thumb = { ...POSES.hold.thumb, cmcAbd: POSES.hold.thumb.cmcAbd + 16, cmcFlex: POSES.hold.thumb.cmcFlex - 8 };
   // Release: the thumb lifts off and the fingers relax open as you let go.
 
