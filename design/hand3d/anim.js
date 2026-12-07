@@ -27,20 +27,28 @@ const STACK = 0.003; // thickness of the 3-note stack
 export const THUMB_R = 0.0085;
 
 // Hand volume as capsules between joints (radius in metres), for keeping notes out of the hands.
+// Measured from the MakeHuman hand's skin (median distance of each bone's skin from the bone).
 const FN = ['index-finger', 'middle-finger', 'ring-finger', 'pinky-finger'];
+const FINGER_R = { // [metacarpal, proximal, intermediate, distal]
+  'index-finger': [0.013, 0.011, 0.0108, 0.0075],
+  'middle-finger': [0.013, 0.0124, 0.0106, 0.0075],
+  'ring-finger': [0.013, 0.0112, 0.009, 0.007],
+  'pinky-finger': [0.012, 0.009, 0.0075, 0.006],
+};
 export const FINGER_CAPSULES = [];
 for (const f of FN) {
-  FINGER_CAPSULES.push({ joints: [`${f}-metacarpal`, `${f}-phalanx-proximal`], r: 0.011 });
-  FINGER_CAPSULES.push({ joints: [`${f}-phalanx-proximal`, `${f}-phalanx-intermediate`], r: 0.0085 });
-  FINGER_CAPSULES.push({ joints: [`${f}-phalanx-intermediate`, `${f}-phalanx-distal`], r: 0.0078 });
-  FINGER_CAPSULES.push({ joints: [`${f}-phalanx-distal`, `${f}-tip`], r: 0.007 });
+  const r = FINGER_R[f];
+  FINGER_CAPSULES.push({ joints: [`${f}-metacarpal`, `${f}-phalanx-proximal`], r: r[0] });
+  FINGER_CAPSULES.push({ joints: [`${f}-phalanx-proximal`, `${f}-phalanx-intermediate`], r: r[1] });
+  FINGER_CAPSULES.push({ joints: [`${f}-phalanx-intermediate`, `${f}-phalanx-distal`], r: r[2] });
+  FINGER_CAPSULES.push({ joints: [`${f}-phalanx-distal`, `${f}-tip`], r: r[3] });
 }
 export const THUMB_CAPSULES = [
-  { joints: ['thumb-metacarpal', 'thumb-phalanx-proximal'], r: 0.012 },
-  { joints: ['thumb-phalanx-proximal', 'thumb-phalanx-distal'], r: 0.0095 },
+  { joints: ['thumb-metacarpal', 'thumb-phalanx-proximal'], r: 0.015 },
+  { joints: ['thumb-phalanx-proximal', 'thumb-phalanx-distal'], r: 0.0105 },
   { joints: ['thumb-phalanx-distal', 'thumb-tip'], r: THUMB_R },
 ];
-const PALM = { joints: ['wrist', 'middle-finger-metacarpal'], r: 0.014 };
+const PALM = { joints: ['wrist', 'middle-finger-metacarpal'], r: 0.017 };
 export const CAPSULES = [...FINGER_CAPSULES, ...THUMB_CAPSULES, PALM];
 const FOREARM_R = 0.03;
 const POSE_BONES = ['thumb-metacarpal', 'thumb-phalanx-proximal', 'thumb-phalanx-distal',
@@ -218,26 +226,26 @@ export async function createAnim(scene, assetBase, captured = null) {
     const n = frame(v);
     return { n, c: Tp.clone().sub(n.clone().multiplyScalar(v[2])), cost: c0 };
   };
-  // Then the thumb, moved just enough to rest on the front face.
+  // Then the thumb: its tracked shape kept, swung from its base until the pad rests on the front face.
   const seatThumb = (h, pose, fit) => {
     h.setPose(pose);
-    const want = fit.c.clone().sub(thumbPad(h)).dot(fit.n) + STACK / 2 + THUMB_R + 0.001;
-    const goalT = h.at('thumb-tip').add(fit.n.clone().multiplyScalar(want));
-    const seed = pose.thumb || h.thumbAngles(pose.quats);
+    const pad0 = h.at('thumb-phalanx-distal').lerp(h.at('thumb-tip'), 0.5);
+    const rel = pad0.clone().sub(fit.c);
+    const goalT = fit.c.clone().add(rel.sub(fit.n.clone().multiplyScalar(rel.dot(fit.n)))).add(fit.n.clone().multiplyScalar(STACK / 2 + THUMB_R + 0.001));
     const avoid = () => {
       let pen = 0;
       for (const c of THUMB_CAPSULES.slice(1)) {
         const p0 = h.at(c.joints[0]), p1 = h.at(c.joints[1]);
         for (let s = 0; s <= 4; s++) {
-          const rel = p0.clone().lerp(p1, s / 4).sub(fit.c);
-          const d = rel.dot(fit.n);
-          if (rel.clone().sub(fit.n.clone().multiplyScalar(d)).length() > NEAR) continue;
-          pen += Math.max(0, STACK / 2 + c.r + 0.0016 - d) * 4;
+          const r = p0.clone().lerp(p1, s / 4).sub(fit.c);
+          const d = r.dot(fit.n);
+          if (r.clone().sub(fit.n.clone().multiplyScalar(d)).length() > NEAR) continue;
+          pen += Math.max(0, STACK / 2 + c.r + 0.0012 - d) * 4;
         }
       }
       return pen;
     };
-    return h.solveThumb({ quats: pose.quats }, () => goalT, { seed, wide: true, avoid }).pose;
+    return h.swingThumb({ quats: pose.quats }, () => goalT, { avoid }).pose;
   };
 
   /* --- the notes in the world: upright, leaning back 25°, face towards you --- */
@@ -298,8 +306,9 @@ export async function createAnim(scene, assetBase, captured = null) {
   gBest.fitCost = gFit.cost;
   const giverAt = { p: giver.holder.position.clone(), q: giver.holder.quaternion.clone() };
   const giverArm = forearmDir(giver);
-  const lifted = giver.at('thumb-tip').add(gFit.n.clone().multiplyScalar(0.014));
-  POSES.release = giver.solveThumb({ quats: GHOLD.quats }, () => lifted, { seed: POSES.hold.thumb, wide: true }).pose;
+  giver.setPose(POSES.hold);
+  const lifted = giver.at('thumb-phalanx-distal').lerp(giver.at('thumb-tip'), 0.5).add(gFit.n.clone().multiplyScalar(0.014));
+  POSES.release = giver.swingThumb(POSES.hold, () => lifted).pose;
   const Q = { hold: poseQuats(giver, POSES.hold), release: poseQuats(giver, POSES.release) };
   giver.setPose(POSES.hold);
   giver.holder.position.copy(giverAt.p); giver.holder.quaternion.copy(giverAt.q); giver.holder.updateMatrixWorld(true);
@@ -330,6 +339,7 @@ export async function createAnim(scene, assetBase, captured = null) {
   taker.setPose(POSES.takerHold);
   tFit = fitPlane(taker, tFit.n);
   const TAKER_HOLD_Q = poseQuats(taker, POSES.takerHold);
+  const OPEN_Q = poseQuats(taker, { quats: SEQ[0].quats });
   taker.setPose(POSES.takerHold);
   const KTOP = C.clone().add(W.out.clone().multiplyScalar(NOTE_W / 2 - 0.018));
   const IMG_UP = new THREE.Vector3(0, 0.7, -0.7).normalize();
@@ -368,8 +378,9 @@ export async function createAnim(scene, assetBase, captured = null) {
     h.holder.updateMatrixWorld(true);
   };
 
-  // Where the notes are right now (they're still in your hand while theirs closes).
-  const notesNow = () => {
+  // Where the notes are at time t: coming up in your hand, then at the hand-off spot.
+  const notesNow = (t) => {
+    if (t >= T.giverIn[1]) return { c: C.clone(), N: W.N.clone(), X: W.X.clone(), out: W.out.clone() };
     giver.holder.updateMatrixWorld(true);
     const M = giver.holder.matrixWorld.clone().multiply(notesInGiver);
     const R = new THREE.Matrix3().setFromMatrix4(M);
@@ -389,13 +400,13 @@ export async function createAnim(scene, assetBase, captured = null) {
     }
     return false;
   };
-  // Keep each finger on its tracked path but stop it where it would touch the notes: blend it back
-  // towards the (clear) holding pose only as far as needed.
+  // Keep each finger on its tracked path but stop it where it would touch the notes: ease it back
+  // towards the open reaching pose (clear of the notes) only as far as needed.
   const settleFingers = (h, nw) => {
     for (const ch of CHAINS) {
       if (!chainHits(h, ch, nw)) continue;
       const tracked = Object.fromEntries(ch.bones.map((n) => [n, h.bones[n].quaternion.clone()]));
-      const set = (k) => { for (const n of ch.bones) h.bones[n].quaternion.copy(TAKER_HOLD_Q[n]).slerp(tracked[n], k); h.root.updateMatrixWorld(true); };
+      const set = (k) => { for (const n of ch.bones) h.bones[n].quaternion.copy(OPEN_Q[n]).slerp(tracked[n], k); h.root.updateMatrixWorld(true); };
       let lo = 0, hi = 1;
       for (let i = 0; i < 7; i++) { const mid = (lo + hi) / 2; set(mid); if (chainHits(h, ch, nw)) hi = mid; else lo = mid; }
       set(lo);
@@ -420,7 +431,7 @@ export async function createAnim(scene, assetBase, captured = null) {
     const far = 1 - ease.out(seg(t, ...T.takerIn));
     taker.holder.position.copy(takerAt.p).add(takerArm.clone().multiplyScalar(0.3 * far));
     taker.holder.updateMatrixWorld(true);
-    if (t > T.giverIn[0]) settleFingers(taker, notesNow());
+    if (t > T.giverIn[0]) settleFingers(taker, notesNow(t));
   }
 
   function at(t) {
@@ -437,7 +448,7 @@ export async function createAnim(scene, assetBase, captured = null) {
     // Them
     const kOut = ease.in(seg(t, ...T.takerOut));
     if (kOut > 0) {
-      setBlend(taker, TAKER_HOLD_Q, TAKER_HOLD_Q, 0);
+      takerReach(T.takerClose[1]); // the closed grip, as at the hand-off
       place(taker, takerAt, takerTo, kOut);
     } else takerReach(t);
     taker.holder.visible = t > T.takerIn[0] && kOut < 1;

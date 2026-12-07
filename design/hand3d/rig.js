@@ -304,6 +304,50 @@ export class Hand {
     this.root.updateMatrixWorld(true);
   }
 
+  /* Swing the whole thumb from its base (the joint at the wrist) so that pad() lands on target(),
+     keeping the rest of the thumb exactly as posed: the way a real thumb closes on something.
+     Returns a captured-style pose ({ quats }). `avoid` adds a penalty (e.g. passing through notes). */
+  swingThumb(pose, target, { avoid = null, maxDeg = 40 } = {}) {
+    this.setPose(pose);
+    const meta = this.bones['thumb-metacarpal'];
+    const q0 = meta.quaternion.clone();
+    const base = this.at('thumb-metacarpal');
+    const dir = this.at('thumb-tip').sub(base).normalize();
+    const goal0 = target().clone().sub(base);
+    let a1 = new THREE.Vector3().crossVectors(dir, goal0).normalize();
+    if (a1.lengthSq() < 1e-6) a1 = new THREE.Vector3(1, 0, 0);
+    const a2 = new THREE.Vector3().crossVectors(dir, a1).normalize();
+    const parentArm = this._armQuat(meta.parent);
+    const armQ0 = this._armQuat(meta);
+    const pad = () => this.at('thumb-phalanx-distal').lerp(this.at('thumb-tip'), 0.5);
+    const apply = (v) => {
+      const R = new THREE.Quaternion().setFromAxisAngle(a1, THREE.MathUtils.degToRad(v[0]))
+        .multiply(new THREE.Quaternion().setFromAxisAngle(a2, THREE.MathUtils.degToRad(v[1])));
+      meta.quaternion.copy(parentArm.clone().invert().multiply(R.multiply(armQ0)));
+      this.root.updateMatrixWorld(true);
+    };
+    const cost = (v) => {
+      apply(v);
+      return pad().distanceTo(target()) + (avoid ? avoid() : 0) + 0.00004 * (v[0] * v[0] + v[1] * v[1]) / 10
+        + Math.max(0, Math.hypot(v[0], v[1]) - maxDeg) * 0.01;
+    };
+    let v = [0, 0], c = cost(v);
+    for (let step = 8; step > 0.1;) {
+      let imp = false;
+      for (let i = 0; i < 2; i++) for (const d of [step, -step]) {
+        const w = v.slice(); w[i] += d;
+        const cw = cost(w);
+        if (cw < c) { c = cw; v = w; imp = true; }
+      }
+      if (!imp) step /= 2;
+    }
+    apply(v);
+    const quats = { ...pose.quats, 'thumb-metacarpal': meta.quaternion.toArray() };
+    meta.quaternion.copy(q0);
+    this.setPose({ quats });
+    return { pose: { quats }, mm: +(pad().distanceTo(target()) * 1000).toFixed(1), deg: v.map((x) => +x.toFixed(1)) };
+  }
+
   /* A captured pose's thumb as angles (the form setPose / solveThumb use), so it can be fine-tuned. */
   thumbAngles(quats) {
     return THUMB.map((n) => {
