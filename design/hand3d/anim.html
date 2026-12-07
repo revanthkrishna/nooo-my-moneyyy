@@ -45,7 +45,7 @@ const PX = Math.round(S * DPR);
 const CIRCLE = { x: 0.6, y: 0.4, r: 0.57 };
 // circle colours (top → bottom of a mild gradient); ?bg=top,bottom to try others (hex without #)
 const BG_PARAM = (params.get('bg') || '').split(',').filter(Boolean).map((h) => '#' + h);
-const BG_TOP = BG_PARAM[0] || '#efecf5', BG_BOTTOM = BG_PARAM[1] || '#dcd6e8'; // lavender grey: neutral
+const BG_TOP = BG_PARAM[0] || '#5d6673', BG_BOTTOM = BG_PARAM[1] || '#414953'; // slate: neutral
 
 const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);

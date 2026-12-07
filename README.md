@@ -2,7 +2,7 @@
 
 A Chrome extension that plays a short animation whenever you make a purchase online.
 
-A lavender-grey circle (a mild gradient) peeks in from the top-right corner of the page, filling the corner. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits; your hand comes straight up holding three notes upright at their bottom centre (thumb on the front, fingers curled behind) and brings them into it; their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb, relax your fingers and slide away; they lift away with the notes; the circle pops away, all in about 1.6 seconds. The hands are chunky clay-style cartoon hands built in code (`design/hand3d/cartoon.js`), with joints that only bend the way a real hand's do, lit with soft shadows.
+A slate circle (a mild gradient) peeks in from the top-right corner of the page, filling the corner. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits; your hand comes straight up holding three notes upright at their bottom centre (thumb on the front, fingers curled behind) and brings them into it; their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb, relax your fingers and slide away; they lift away with the notes; the circle pops away, all in about 1.6 seconds. The hands are chunky clay-style cartoon hands built in code (`design/hand3d/cartoon.js`), with joints that only bend the way a real hand's do, lit with soft shadows.
 
 ## Try it
 
