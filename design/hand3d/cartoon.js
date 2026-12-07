@@ -17,7 +17,7 @@ const deg = THREE.MathUtils.degToRad;
 export const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 export const LIMITS = {
   mcp: [-25, 90], spread: [-18, 18], pip: [0, 105], dip: [0, 80],
-  cmcFlex: [-30, 60], cmcAbd: [-10, 70], tmcp: [-10, 60], ip: [-20, 85],
+  cmcFlex: [-35, 60], cmcAbd: [-25, 70], tmcp: [-10, 60], ip: [-20, 85],
   // wrist: bending towards the thumb side (radial) up to 20°, the little-finger side up to 35°;
   // flexing the palm forward up to 60°, back up to 50°
   wristDev: [-35, 20], wristFlex: [-60, 50],
@@ -85,9 +85,9 @@ export class CartoonHand {
       const d = THUMB_DEF;
       const base = new THREE.Group();
       base.position.copy(d.base);
-      // At rest the thumb points up and out at 50°, turned so its pad faces the fingers,
+      // At rest the thumb points up and out at 30°, turned so its pad faces the fingers,
       // and sits a little in front of the palm.
-      base.rotation.set(-deg(18), deg(-55), deg(42), 'ZYX');
+      base.rotation.set(-deg(18), deg(-55), deg(30), 'ZYX');
       const cmc = new THREE.Group(); base.add(cmc);
       const mcp = new THREE.Group(); mcp.position.y = d.len[0]; cmc.add(mcp);
       const ip = new THREE.Group(); ip.position.y = d.len[1]; mcp.add(ip);

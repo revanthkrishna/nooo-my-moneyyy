@@ -47,7 +47,9 @@ export const T = {
 };
 
 // Poses (degrees; cartoon.js clamps every joint to its limits).
-const HOLD_FINGERS = { index: { mcp: 62, pip: 75 }, middle: { mcp: 70, pip: 85 }, ring: { mcp: 76, pip: 90 }, pinky: { mcp: 80, pip: 92 } };
+// Holding grip as in IMG_6135 at 14 s: the index goes forward, then hooks down at its middle joint,
+// the other fingers curled under it; the thumb lies along the index on top.
+const HOLD_FINGERS = { index: { mcp: 12, pip: 100 }, middle: { mcp: 26, pip: 102 }, ring: { mcp: 40, pip: 102 }, pinky: { mcp: 52, pip: 100 } };
 const OPEN = {
   // fingers close together, spread a little and evenly (with the knuckle fan: −4°, −1.3°, 1.3°, 4°)
   index: { mcp: 10, pip: 12, spread: 2 }, middle: { mcp: 12, pip: 14, spread: 0.2 }, ring: { mcp: 14, pip: 16, spread: -2.2 }, pinky: { mcp: 16, pip: 18, spread: -5 },
@@ -118,13 +120,24 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   /* --- the holding grip (hand space): fingers curled, the thumb pad pressing the notes onto the
          side of the index finger's middle segment --- */
   giver.setPose({ ...HOLD_FINGERS, thumb: { cmcFlex: 10, cmcAbd: 15, mcp: 10, ip: 12 } }, { surface: false });
-  const thumbGoal = giver.at(giver.joints.index.pip).lerp(giver.at(giver.joints.index.dip), 0.4)
+  const thumbGoal = giver.at(giver.joints.index.pip).lerp(giver.at(giver.joints.index.dip), 0.15)
     .add(giver.radial('index').multiplyScalar(R_INDEX + STACK + 0.0012 + R_THUMB));
-  const solved = giver.solveThumb(() => thumbGoal);
+  // the thumb points straight along the hand, wrist → fingers (IMG_6135 at 14 s)
+  // (measured on the face of the notes: thumb parallel to the forearm's line as seen there)
+  const thumbAlong = () => {
+    const d = giver.at(giver.joints.thumb.tip).sub(giver.at(giver.joints.thumb.mcp)).normalize();
+    const ixp = giver.at(giver.joints.index.pip).lerp(giver.at(giver.joints.index.dip), 0.15);
+    let n = giver.thumbPad().sub(ixp);
+    n = n.sub(d.clone().multiplyScalar(n.dot(d))).normalize();
+    const Y = new THREE.Vector3(0, 1, 0);
+    const yp = Y.sub(n.clone().multiplyScalar(Y.dot(n))).normalize();
+    return 0.25 * (1 - d.dot(yp));
+  };
+  const solved = giver.solveThumb(() => thumbGoal, { avoid: thumbAlong });
   POSES.hold = solved.pose;
   giver.setPose(POSES.hold, { surface: false });
   const tp = giver.thumbPad();
-  const ix = giver.at(giver.joints.index.pip).lerp(giver.at(giver.joints.index.dip), 0.4);
+  const ix = giver.at(giver.joints.index.pip).lerp(giver.at(giver.joints.index.dip), 0.15);
   // out of the notes, towards the thumb — square to the thumb from its middle joint to the tip, so
   // the whole thumb lies along the front of the notes
   const thumbDir = giver.at(giver.joints.thumb.tip).sub(giver.at(giver.joints.thumb.mcp)).normalize();
@@ -156,7 +169,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     }
     return pen;
   };
-  POSES.hold = giver.solveThumb(() => thumbOn, { start: POSES.hold.thumb, avoid: thumbClear }).pose;
+  POSES.hold = giver.solveThumb(() => thumbOn, { start: POSES.hold.thumb, avoid: () => thumbClear() + thumbAlong() }).pose;
   giver.setPose(POSES.hold, { surface: false });
   const gap = giver.thumbPad().sub(contact).dot(gn) * 2 - R_THUMB * 2; // ≈ notes' thickness
   POSES.release = mixPose(POSES.hold, OPEN, 0.85);
@@ -209,44 +222,31 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const wristAt = (h) => new THREE.Vector3().setFromMatrixPosition(h.forearm.matrixWorld);
   const thumbDirW = (h) => h.at(h.joints.thumb.tip).sub(h.at(h.joints.thumb.mcp)).transformDirection(h.root.matrixWorld).normalize();
   const setRoll = () => {};
-  /* Everything on one vertical line (on screen): the hand turns so its thumb lies straight along the
-     notes' upright line (up for you, down for them), then the wrist bends (within its real range)
-     so the forearm carries on vertically from it. */
+  /* Everything on one vertical line (on screen): the wrist stays straight (hand and forearm one
+     line); the hand turns about the notes' face until the forearm is vertical, which also puts the
+     thumb — pointing along the hand — straight along the notes. */
   const turnHand = (h, K, dirSign, armWant, below) => {
     const up = W.out.clone().multiplyScalar(dirSign);
     h.setWrist(0, 0);
-    const handScore = () => thumbDirW(h).dot(up) - 0.3 * intrusion(h, NW0, (c) => c.finger === 'arm').mm - handOff(h, below);
+    const score = () => {
+      const a = armDir(h);
+      if (a.dot(armWant) <= 0) return -Infinity;
+      return -40 * Math.abs(a.x) + thumbDirW(h).dot(up) + 0.5 * a.dot(armWant) - 0.3 * intrusion(h, NW0).mm - handOff(h, below);
+    };
     let best = null;
     for (let beta = -180; beta < 180; beta += 1) {
       place(h, beta, K, dirSign);
-      const sc = handScore();
+      const sc = score();
       if (!best || sc > best.score) best = { beta, score: sc };
     }
     for (let beta = best.beta - 1; beta <= best.beta + 1; beta += 0.1) {
       place(h, beta, K, dirSign);
-      const sc = handScore();
+      const sc = score();
       if (sc > best.score) { best.score = sc; best.beta = beta; }
     }
     place(h, best.beta, K, dirSign);
-    // wrist: forearm vertical on screen, coming from the right side, the smallest bend that does it
-    const armScore = (dev, flex) => {
-      h.setWrist(dev, flex);
-      const a = armDir(h);
-      if (a.dot(armWant) <= 0) return -Infinity;
-      return -40 * Math.abs(a.x) + 0.5 * a.dot(armWant) - 0.003 * (Math.abs(dev) + Math.abs(flex)) - 0.3 * intrusion(h, NW0).mm;
-    };
-    let w = null;
-    for (let dev = -35; dev <= 20; dev += 1) for (let flex = -60; flex <= 50; flex += 2) {
-      const sc = armScore(dev, flex);
-      if (!w || sc > w.score) w = { dev, flex, score: sc };
-    }
-    for (let dev = w.dev - 1; dev <= w.dev + 1; dev += 0.2) for (let flex = w.flex - 2; flex <= w.flex + 2; flex += 0.4) {
-      const sc = armScore(dev, flex);
-      if (sc > w.score) Object.assign(w, { dev, flex, score: sc });
-    }
-    h.setWrist(w.dev, w.flex);
-    best.wrist = { dev: +w.dev.toFixed(1), flex: +w.flex.toFixed(1) };
     best.thumbLean = +thumbDirW(h).x.toFixed(4);
+    best.thumbUp = +thumbDirW(h).dot(up).toFixed(3);
     best.armLean = +armDir(h).x.toFixed(4);
     best.wristOffMm = +((wristAt(h).x - C.x) * 1000).toFixed(1);
     best.intrusion = intrusion(h, NW0);
