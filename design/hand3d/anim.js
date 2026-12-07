@@ -35,12 +35,11 @@ const ease = {
 export const T = {
   circleIn: [0, 0.15],
   takerIn: [0.05, 0.45], // their open hand comes down first and waits, turned about 45°
-  giverIn: [0.22, 0.6], // your hand brings the notes up to it
+  giverIn: [0.22, 0.6], // your hand brings the notes up to it, closed on them
   takerClose: [0.52, 0.94], // it rotates and closes on the notes together, smoothly
   grip: [0.86, 0.94], // the notes are theirs once it has closed
-  release: [0.94, 1.04], // your thumb lifts off and your fingers relax open
-  giverBack: [0.98, 1.14], // you slide down off the notes
-  giverOut: [1.14, 1.4],
+  release: [0.94, 1.3], // your hand lets go: their grasp in reverse, on your side
+  giverOut: [1.24, 1.44], // then leaves along its forearm, as theirs came in
   takerOut: [1.02, 1.4], // they pull back with the notes
   circleOut: [1.44, 1.56],
   end: 1.58,
@@ -293,6 +292,23 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const takerWait = aboutArm(takerAt, wBest.ang, wBest.lift);
   const WAIT = mixPose(OPEN, POSES.hold, wBest.open);
 
+  /* Their grasp, as a function of u (0 = waiting open … 1 = closed on the notes): the hand's
+     placement. Your hand lets go as its mirror image — the same placements, fingers and timing,
+     played backwards and turned round to your side of the notes. */
+  const takerAtU = (u) => {
+    const k = ease.inOut(seg(u, 0, 0.9)); // it rotates while the fingers bend (IMG_6136)
+    const down = ease.inOut(seg(u, 0.2, 0.95)); // and settles down onto the notes as it grips
+    return aboutArm(takerAt, wBest.ang * (1 - k), wBest.lift * (1 - down));
+  };
+  const mat = (at) => new THREE.Matrix4().compose(at.p, at.q, new THREE.Vector3(1, 1, 1));
+  const MIRROR = mat(giverAt).multiply(mat(takerAt).invert()); // their side of the notes → yours
+  const giverAtU = (u) => {
+    const m = MIRROR.clone().multiply(mat(takerAtU(u)));
+    const p = new THREE.Vector3(), q = new THREE.Quaternion();
+    m.decompose(p, q, new THREE.Vector3());
+    return { p, q };
+  };
+
   /* --- notes: three printed cards in a stack, built at the hand-off --- */
   const notes = new THREE.Group();
   notes.matrixAutoUpdate = false;
@@ -377,20 +393,27 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   };
   const shift = (at, d) => ({ p: at.p.clone().add(d), q: at.q.clone() });
   const giverFrom = shift(giverAt, giverArm.clone().multiplyScalar(0.32));
-  const giverBack = shift(giverAt, W.out.clone().multiplyScalar(-0.08));
-  const giverTo = shift(giverBack, W.out.clone().multiplyScalar(-0.32)); // straight down the notes' line
   const takerFrom = shift(takerWait, takerArm.clone().multiplyScalar(0.32));
   const takerTo = shift(takerAt, takerArm.clone().multiplyScalar(0.32).add(new THREE.Vector3(0, 0.05, 0)));
 
   function at(t, { surface = true } = {}) {
     // You
     const gIn = ease.out(seg(t, ...T.giverIn));
-    const gBack = ease.inOut(seg(t, ...T.giverBack));
+    const uR = seg(t, ...T.release);
     const gOut = ease.in(seg(t, ...T.giverOut));
-    if (gOut > 0) placeAt(giver, giverBack, giverTo, gOut);
-    else if (gBack > 0) placeAt(giver, giverAt, giverBack, gBack);
-    else placeAt(giver, giverFrom, giverAt, gIn);
-    const gPose = mixPose(POSES.hold, POSES.release, ease.out(seg(t, ...T.release)));
+    let gPose = POSES.hold;
+    if (uR <= 0) placeAt(giver, giverFrom, giverAt, gIn);
+    else {
+      // letting go: their grasp played backwards on your side (same turn, fingers, drop, timing);
+      // then it leaves along its forearm, the way theirs came in
+      const uu = 1 - uR;
+      const a = giverAtU(uu);
+      a.p.add(giverArm.clone().multiplyScalar(0.32 * gOut));
+      giver.holder.position.copy(a.p); giver.holder.quaternion.copy(a.q); giver.holder.updateMatrixWorld(true);
+      const kf = Object.fromEntries(FINGERS.map((f) => [f, curve[f](uu)]));
+      kf.thumb = ease.inOut(seg(uu, 0.35, 1));
+      gPose = mixPose(WAIT, POSES.hold, 0, kf);
+    }
     giver.holder.visible = t > T.giverIn[0] && gOut < 1;
 
     // The notes: with you until their hand has closed, then with them.
@@ -403,9 +426,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     if (kOut > 0) placeAt(taker, takerAt, takerTo, kOut);
     else if (t >= T.takerClose[0]) {
       // as it grasps, the wrist turns the hand from open (palm showing) into the grip
-      const k = ease.inOut(seg(u, 0, 0.9)); // it rotates while the fingers bend (IMG_6136)
-      const down = ease.inOut(seg(u, 0.2, 0.95)); // and settles down onto the notes as it grips
-      const at_ = aboutArm(takerAt, wBest.ang * (1 - k), wBest.lift * (1 - down));
+      const at_ = takerAtU(u);
       taker.holder.position.copy(at_.p); taker.holder.quaternion.copy(at_.q); taker.holder.updateMatrixWorld(true);
     }
     else placeAt(taker, takerFrom, takerWait, kIn);
@@ -420,6 +441,21 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     const nw = notesFrame();
 
     const tPose = takerPoseAt(kOut > 0 ? 1 : u, t > T.giverIn[0] ? nw : null);
+    // while letting go, your thumb swings just clear of the notes if it would touch them (as theirs does)
+    if (t > T.release[0] && notes.visible) {
+      const onlyThumb = (c) => c.finger !== 'thumb';
+      giver.setPose(gPose, { surface: false });
+      if (intrusion(giver, nw, onlyThumb).mm > 0) {
+        const lifted = (l) => ({ ...gPose, thumb: { ...gPose.thumb, cmcAbd: (gPose.thumb.cmcAbd || 0) + 35 * l, cmcFlex: (gPose.thumb.cmcFlex || 0) - 15 * l } });
+        let lo = 0, hi = 1;
+        for (let i = 0; i < 7; i++) {
+          const mid = (lo + hi) / 2;
+          giver.setPose(lifted(mid), { surface: false });
+          if (intrusion(giver, nw, onlyThumb).mm > 0) lo = mid; else hi = mid;
+        }
+        gPose = lifted(hi);
+      }
+    }
     giver.setPose(gPose, { surface });
     taker.setPose(tPose, { surface });
   }
