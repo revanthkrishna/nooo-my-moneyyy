@@ -2,7 +2,7 @@
 
 A Chrome extension that plays a short animation whenever you make a purchase online.
 
-A mint circle peeks in from the top-right corner of the page. Seen as if you were standing at a counter: your right hand comes straight up from the bottom holding three notes upright, facing you, thumb pressing the front and fingers curled behind. The other person's open hand comes down from the top, curls its fingers, slides onto the top edge and closes its thumb on the front. You lift your thumb and slide down off the notes; they lift away with them; the circle pops away, all in about 1.6 seconds. The finger shape is copied from a real hand on video with a hand tracker (`design/hand3d/capture.html`, saved in `design/hand3d/captured-poses.json`); the reference videos and photos stay in `design/reference/` (not in git).
+A mint circle peeks in from the top-right corner of the page. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits; your hand comes straight up holding three notes upright at their bottom centre (thumb on the front, fingers curled behind) and brings them into it; their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb, relax your fingers and slide away; they lift away with the notes; the circle pops away, all in about 1.6 seconds. The hands are chunky clay-style cartoon hands built in code (`design/hand3d/cartoon.js`), with joints that only bend the way a real hand's do, lit with soft shadows.
 
 ## Try it
 

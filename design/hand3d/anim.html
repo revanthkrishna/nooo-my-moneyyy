@@ -33,7 +33,7 @@
 <div class="strip" id="strip"></div>
 <script type="module">
 import * as THREE from 'three';
-import { InkRenderer } from './ink.js';
+import { addLights } from './cartoon.js';
 import { createAnim, MINT } from './anim.js';
 
 const params = new URLSearchParams(location.search);
@@ -46,18 +46,17 @@ const CIRCLE = { x: 0.6, y: 0.4, r: 0.52 };
 const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);
 gl.setSize(PX, PX);
-const ink = new InkRenderer(gl, { outline: Number(params.get('outline') || 0.0105), width: DPR * 0.75 });
+gl.setClearColor(0x000000, 0);
+// Soft studio light with real shadows (hands on the notes and on each other).
+gl.shadowMap.enabled = true;
+gl.shadowMap.type = THREE.VSMShadowMap;
+gl.toneMapping = THREE.ACESFilmicToneMapping;
+gl.toneMappingExposure = 1.05;
+gl.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-const amb = new THREE.AmbientLight(0xffffff, 1.6);
-amb.layers.enableAll(); // lights must reach the notes' layer too
-scene.add(amb);
-const sun = new THREE.DirectionalLight(0xffffff, 1.6);
-sun.position.set(-0.3, 1, 0.5);
-sun.layers.enableAll();
-scene.add(sun);
-
-const anim = await createAnim(scene, '../../assets/hands/');
+const anim = await createAnim(scene);
+addLights(scene, { shadowBox: 0.3, target: anim.layout.noteCentre });
 const cam = new THREE.PerspectiveCamera(26, 1, 0.05, 10);
 const ELEV = THREE.MathUtils.degToRad(Number(params.get('elev') || 45));
 const DIST = Number(params.get('dist') || 0.85);
@@ -79,7 +78,7 @@ function draw(tSec, c2d = ctx) {
   const k = anim.circle(tSec);
   c2d.clearRect(0, 0, PX, PX);
   if (k <= 0.001) return;
-  ink.render(scene, cam);
+  gl.render(scene, cam);
   c2d.save();
   c2d.beginPath();
   c2d.arc(CIRCLE.x * PX, CIRCLE.y * PX, CIRCLE.r * PX * k, 0, Math.PI * 2);
@@ -90,7 +89,7 @@ function draw(tSec, c2d = ctx) {
   c2d.restore();
 }
 
-window.A = { anim, draw, gl, ink, scene, cam, PX, S };
+window.A = { anim, draw, gl, scene, cam, PX, S };
 
 // Render every frame at `fps` and return them as data URLs (used by scripts/render-frames.mjs).
 window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9) => {
