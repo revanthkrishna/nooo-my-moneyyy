@@ -1,0 +1,131 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Cartoon hand · poses</title>
+<style>
+  body { margin: 0; padding: 16px; background: #f3efe7; font: 14px/1.4 -apple-system, system-ui, sans-serif; color: #222; }
+  #grid { display: grid; grid-template-columns: repeat(4, 340px); gap: 12px; }
+  figure { margin: 0; background: #fff; border-radius: 12px; overflow: hidden; }
+  figcaption { padding: 8px 12px; }
+  canvas { display: block; width: 340px; height: 340px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="grid"></div>
+<script type="module">
+import * as THREE from 'three';
+import { CartoonHand, addLights } from './cartoon.js';
+
+const PX = 680;
+const gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+gl.setPixelRatio(1);
+gl.setSize(PX, PX);
+gl.shadowMap.enabled = true;
+gl.shadowMap.type = THREE.VSMShadowMap;
+gl.toneMapping = THREE.ACESFilmicToneMapping;
+gl.toneMappingExposure = 1.05;
+gl.outputColorSpace = THREE.SRGBColorSpace;
+
+// Poses, in degrees, within the joint limits (see cartoon.js).
+const POSES = {
+  'Open': { index: { spread: -6 }, middle: {}, ring: { spread: 5 }, pinky: { spread: 11 }, thumb: { cmcAbd: 18 } },
+  'Waiting, palm up': {
+    index: { mcp: 12, pip: 14, spread: -5 }, middle: { mcp: 16, pip: 18 }, ring: { mcp: 20, pip: 22, spread: 4 }, pinky: { mcp: 25, pip: 26, spread: 9 },
+    thumb: { cmcAbd: 30, cmcFlex: 8, mcp: 6, ip: 10 },
+  },
+  'Holding the notes': {
+    index: { mcp: 62, pip: 75 }, middle: { mcp: 70, pip: 85 }, ring: { mcp: 76, pip: 90 }, pinky: { mcp: 80, pip: 92 },
+    thumb: null, // solved below: pad on the notes, against the side of the curled index finger
+  },
+  'Closed': {
+    index: { mcp: 85, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 },
+    thumb: { cmcFlex: 45, cmcAbd: 5, mcp: 35, ip: 35 },
+  },
+};
+const VIEWS = {
+  'Open': new THREE.Euler(-0.15, 0.35, 0),
+  'Waiting, palm up': new THREE.Euler(-0.35, Math.PI * 1.08, 0.25),
+  'Holding the notes': new THREE.Euler(-0.25, -0.9, 0.15),
+  'Closed': new THREE.Euler(-0.25, -1.25, 0.05),
+};
+
+const hand = new CartoonHand();
+const grid = document.getElementById('grid');
+for (const [name, pose] of Object.entries(POSES)) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xd9f2e6);
+  addLights(scene, { shadowBox: 0.2, target: new THREE.Vector3(0, 0.06, 0) });
+  const catcher = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShadowMaterial({ opacity: 0.18 }));
+  catcher.position.z = -0.09;
+  catcher.receiveShadow = true;
+  scene.add(catcher);
+  scene.add(hand.holder);
+  hand.setPose(pose);
+  if (name === 'Holding the notes') {
+    // thumb pad 2.4 cm from the side of the index finger's middle segment: room for the notes
+    hand.setPose({ ...pose, thumb: { cmcFlex: 10, cmcAbd: 15, mcp: 10, ip: 12 } }, { surface: false });
+    const goal = () => hand.at(hand.joints.index.pip).lerp(hand.at(hand.joints.index.dip), 0.4).add(hand.radial('index').multiplyScalar(0.0122 + 0.003 + 0.0122));
+    const g = goal();
+    const r = hand.solveThumb(() => g);
+    console.log('thumb solve miss mm', r.mm, JSON.stringify(r.pose.thumb));
+  }
+  hand.holder.rotation.copy(VIEWS[name]);
+  hand.holder.position.set(0, -0.05, 0);
+  hand.holder.updateMatrixWorld(true);
+  if (name === 'Holding the notes') {
+    // a stack of notes between the thumb and the fingers, to judge the grip
+    const notes = new THREE.Mesh(new THREE.BoxGeometry(0.066, 0.156, 0.003), new THREE.MeshPhysicalMaterial({ color: 0x7cc49a, roughness: 0.75, sheen: 0.3 }));
+    notes.castShadow = notes.receiveShadow = true;
+    // pinch: the thumb pad presses the notes onto the side of the curled index finger
+    const tp = hand.at(hand.joints.thumb.ip).lerp(hand.at(hand.joints.thumb.tip), 0.5);
+    const ix = hand.at(hand.joints.index.pip).lerp(hand.at(hand.joints.index.dip), 0.4);
+    const n = tp.clone().sub(ix).normalize();
+    // the notes sit midway between the index finger's skin and the thumb pad's skin, touching both
+    const gap = tp.distanceTo(ix) - 0.0122 - 0.0122;
+    const mid = ix.clone().add(n.clone().multiplyScalar(0.0122 + gap / 2));
+    notes.scale.z = Math.max(1, gap / 0.003);
+    // the notes stick out of the hand, away from the wrist
+    let up = mid.clone().normalize();
+    up = up.sub(n.clone().multiplyScalar(up.dot(n))).normalize();
+    notes.up.copy(up);
+    notes.position.copy(mid).add(up.clone().multiplyScalar(0.078 - 0.02));
+    notes.lookAt(notes.position.clone().add(n));
+    hand.root.add(notes);
+    hand.notes = notes;
+    // turn the hand so the notes face the camera (thumb in front), notes pointing up
+    const q1 = new THREE.Quaternion().setFromUnitVectors(n, new THREE.Vector3(0.25, 0.1, 1).normalize());
+    const upW = up.clone().applyQuaternion(q1);
+    const q2 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0.25, 0.1, 1).normalize(), Math.atan2(-upW.x, upW.y) * 0.9);
+    hand.holder.quaternion.copy(q2.multiply(q1));
+    hand.holder.updateMatrixWorld(true);
+    // centre the view between the hand and the notes
+    const cN = notes.getWorldPosition(new THREE.Vector3()), cH = hand.root.localToWorld(new THREE.Vector3(0, 0.06, 0));
+    hand.holder.position.sub(cN.add(cH).multiplyScalar(0.5));
+  }
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 5);
+  cam.position.set(0, 0.0, 0.62);
+  cam.lookAt(0, 0.0, 0);
+  gl.render(scene, cam);
+  const c = document.createElement('canvas');
+  c.width = c.height = PX;
+  c.getContext('2d').drawImage(gl.domElement, 0, 0);
+  const fig = document.createElement('figure');
+  const cap = document.createElement('figcaption');
+  cap.textContent = name;
+  fig.append(c, cap);
+  grid.append(fig);
+  scene.remove(hand.holder);
+  if (hand.notes) { hand.root.remove(hand.notes); hand.notes = null; }
+}
+window.HAND = hand;
+document.title += ' · ready';
+</script>
+</body>
+</html>
