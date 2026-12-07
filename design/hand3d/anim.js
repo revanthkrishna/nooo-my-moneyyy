@@ -277,7 +277,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   // Before it grasps, the hand is turned open about its forearm so you can see into the palm.
   const TO_CAMERA = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
   const palmFacing = (h) => new THREE.Vector3(0, 0, -1).transformDirection(h.root.matrixWorld).dot(TO_CAMERA);
-  for (const lift of [0.012, 0.025, 0.04, 0.055, 0.07]) for (const open of [0, 0.15, 0.3, 0.45]) for (let ang = -90; ang <= 90; ang += 5) {
+  for (const lift of [0.04, 0.055, 0.07]) for (const open of [0, 0.15, 0.3, 0.45]) for (let ang = -90; ang <= 90; ang += 5) {
     const a = aboutArm(takerAt, ang, lift);
     taker.holder.position.copy(a.p);
     taker.holder.quaternion.copy(a.q);
@@ -287,7 +287,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     let hit = 0;
     for (const dz of [-0.06, -0.03, 0]) hit = Math.max(hit, intrusion(taker, { ...NW0, c: C.clone().add(W.out.clone().multiplyScalar(dz)) }).mm);
     const show = palmFacing(taker);
-    const score = -10 * hit + 4 * Math.min(show, 0.5) - 0.004 * Math.abs(ang) - 1.5 * open - 5 * lift;
+    const score = -10 * hit + 4 * Math.min(show, 0.8) - 0.004 * Math.abs(ang) - 1.5 * open - 5 * lift;
     if (!wBest || score > wBest.score) wBest = { lift, open, ang, hit, show: +show.toFixed(2), score };
   }
   const takerWait = aboutArm(takerAt, wBest.ang, wBest.lift);
@@ -320,7 +320,11 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   /* --- their closing: each finger follows the tracked timing; a finger that would touch the notes
          stops there (eased back towards open only as far as needed) --- */
   const cv = captured.takerCloseCurve;
-  const curve = Object.fromEntries(FINGERS.map((f) => [f, curveFn(cv.u, cv[f])]));
+  // all four fingers close on the average tracked curve, the little finger a touch first
+  const mean = cv.u.map((_, i) => FINGERS.reduce((a, f) => a + cv[f][i], 0) / FINGERS.length);
+  const meanCurve = curveFn(cv.u, mean);
+  const LEAD = { pinky: 0.06, ring: 0.04, middle: 0.02, index: 0 };
+  const curve = Object.fromEntries(FINGERS.map((f) => [f, (u) => meanCurve(Math.min(1, u + LEAD[f] * (1 - u)))]));
   const takerPoseAt = (u, nw) => {
     const k = Object.fromEntries(FINGERS.map((f) => [f, curve[f](u)]));
     k.thumb = ease.inOut(seg(u, 0.55, 1)); // the thumb comes down last
@@ -328,16 +332,20 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     const pose = () => mixPose(WAIT, POSES.hold, 0, k);
     taker.setPose(pose(), { surface: false });
     if (!nw) return pose();
+    // A finger that would pass through the notes takes the nearest clear position — curling on past
+    // the edge if that is nearer (as a real finger wraps round), otherwise staying more open.
     for (const f of [...FINGERS, 'thumb']) {
       const only = (c) => c.finger !== f;
       if (intrusion(taker, nw, only).mm <= 0) continue;
-      let lo = 0, hi = want[f];
-      for (let i = 0; i < 7; i++) {
-        k[f] = (lo + hi) / 2;
+      let bestK = null;
+      for (let kk = 0; kk <= 1.0001; kk += 0.05) {
+        k[f] = kk;
         taker.setPose(pose(), { surface: false });
-        if (intrusion(taker, nw, only).mm > 0) hi = k[f]; else lo = k[f];
+        if (intrusion(taker, nw, only).mm > 0) continue;
+        const cost = Math.abs(kk - want[f]) * (kk >= want[f] ? 0.7 : 1); // prefer curling on
+        if (bestK === null || cost < bestK.cost) bestK = { kk, cost };
       }
-      k[f] = lo;
+      k[f] = bestK ? bestK.kk : 0;
       taker.setPose(pose(), { surface: false });
     }
     // If the thumb is still in the notes' way (the hand turning to close), it swings outwards just
@@ -369,7 +377,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const shift = (at, d) => ({ p: at.p.clone().add(d), q: at.q.clone() });
   const giverFrom = shift(giverAt, giverArm.clone().multiplyScalar(0.32));
   const giverBack = shift(giverAt, W.out.clone().multiplyScalar(-0.08));
-  const giverTo = shift(giverBack, giverArm.clone().multiplyScalar(0.32));
+  const giverTo = shift(giverBack, W.out.clone().multiplyScalar(-0.32)); // straight down the notes' line
   const takerFrom = shift(takerWait, takerArm.clone().multiplyScalar(0.32));
   const takerTo = shift(takerAt, takerArm.clone().multiplyScalar(0.32).add(new THREE.Vector3(0, 0.05, 0)));
 
@@ -394,8 +402,9 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     if (kOut > 0) placeAt(taker, takerAt, takerTo, kOut);
     else if (t >= T.takerClose[0]) {
       // as it grasps, the wrist turns the hand from open (palm showing) into the grip
-      const k = ease.inOut(seg(u, 0.1, 0.75));
-      const at_ = aboutArm(takerAt, wBest.ang * (1 - k), wBest.lift * (1 - k));
+      const k = ease.inOut(seg(u, 0, 0.5)); // it rotates first, then grasps (IMG_6135)
+      const down = ease.inOut(seg(u, 0.45, 0.95)); // then settles down onto the notes as it grips
+      const at_ = aboutArm(takerAt, wBest.ang * (1 - k), wBest.lift * (1 - down));
       taker.holder.position.copy(at_.p); taker.holder.quaternion.copy(at_.q); taker.holder.updateMatrixWorld(true);
     }
     else placeAt(taker, takerFrom, takerWait, kIn);
