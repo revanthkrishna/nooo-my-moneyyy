@@ -170,7 +170,8 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     const caps = h.capsules().map((c) => ({ ...c, a: c.a.clone().applyMatrix4(m), b: c.b.clone().applyMatrix4(m), r: Math.max(c.ra, c.rb) })); // (segments share joint points)
     // palm and wrist
     for (const c of PALM_CAPS) caps.push({ finger: 'palm', a: c.a.clone().applyMatrix4(m), b: c.b.clone().applyMatrix4(m), r: c.ra });
-    caps.push({ finger: 'arm', a: new THREE.Vector3(0, -0.01, 0).applyMatrix4(m), b: new THREE.Vector3(0, -0.2, 0).applyMatrix4(m), r: 0.036 });
+    const fm = h.forearm.matrixWorld;
+    caps.push({ finger: 'arm', a: new THREE.Vector3(0, -0.01, 0).applyMatrix4(fm), b: new THREE.Vector3(0, -0.2, 0).applyMatrix4(fm), r: 0.036 });
     return caps;
   };
   const place = (h, beta, K, dirSign) => {
@@ -204,39 +205,50 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     const along = palm.dot(W.out) * (below ? -1 : 1);
     return 8 * Math.max(0, NOTE_W / 2 - along);
   };
-  const armDir = (h) => new THREE.Vector3(0, -1, 0).transformDirection(h.root.matrixWorld);
-  /* Everything on one vertical line (on screen): the forearm lies in the upright plane through the
-     notes and the wrist sits on it, with the grip at the middle of the notes' edge. Two freedoms make
-     that possible: the hand's turn about the notes' face (beta) and a small turn of the notes about
-     their own upright line (roll — they stay on the same line, just angled a little). */
-  const N0 = W.N.clone();
-  const setRoll = (roll) => {
-    W.N.copy(N0).applyAxisAngle(W.out, THREE.MathUtils.degToRad(roll));
-    W.X.crossVectors(W.N, W.out).normalize();
-  };
-  // Arm in the upright plane (no lean on screen), from the right side, nothing through the notes.
-  const lineScore = (h, armWant, below) => {
-    const a = armDir(h);
-    if (a.dot(armWant) <= 0) return -Infinity;
-    return -40 * Math.abs(a.x) + 0.5 * a.dot(armWant) - 0.3 * intrusion(h, NW0).mm - handOff(h, below);
-  };
+  const armDir = (h) => h.armDir();
+  const wristAt = (h) => new THREE.Vector3().setFromMatrixPosition(h.forearm.matrixWorld);
+  const thumbDirW = (h) => h.at(h.joints.thumb.tip).sub(h.at(h.joints.thumb.mcp)).transformDirection(h.root.matrixWorld).normalize();
+  const setRoll = () => {};
+  /* Everything on one vertical line (on screen): the hand turns so its thumb lies straight along the
+     notes' upright line (up for you, down for them), then the wrist bends (within its real range)
+     so the forearm carries on vertically from it. */
   const turnHand = (h, K, dirSign, armWant, below) => {
+    const up = W.out.clone().multiplyScalar(dirSign);
+    h.setWrist(0, 0);
+    const handScore = () => thumbDirW(h).dot(up) - 0.3 * intrusion(h, NW0, (c) => c.finger === 'arm').mm - handOff(h, below);
     let best = null;
     for (let beta = -180; beta < 180; beta += 1) {
       place(h, beta, K, dirSign);
-      const sc = lineScore(h, armWant, below);
+      const sc = handScore();
       if (!best || sc > best.score) best = { beta, score: sc };
     }
     for (let beta = best.beta - 1; beta <= best.beta + 1; beta += 0.1) {
       place(h, beta, K, dirSign);
-      const sc = lineScore(h, armWant, below);
+      const sc = handScore();
       if (sc > best.score) { best.score = sc; best.beta = beta; }
     }
     place(h, best.beta, K, dirSign);
-    // (the grip stays at the middle of the edge; with this grip the wrist ends up a few cm to the
-    // thumb side of the notes' centre line, as a real hand's does)
-    best.wristOffMm = +((new THREE.Vector3().applyMatrix4(h.root.matrixWorld).x - C.x) * 1000).toFixed(1);
+    // wrist: forearm vertical on screen, coming from the right side, the smallest bend that does it
+    const armScore = (dev, flex) => {
+      h.setWrist(dev, flex);
+      const a = armDir(h);
+      if (a.dot(armWant) <= 0) return -Infinity;
+      return -40 * Math.abs(a.x) + 0.5 * a.dot(armWant) - 0.003 * (Math.abs(dev) + Math.abs(flex)) - 0.3 * intrusion(h, NW0).mm;
+    };
+    let w = null;
+    for (let dev = -35; dev <= 20; dev += 1) for (let flex = -60; flex <= 50; flex += 2) {
+      const sc = armScore(dev, flex);
+      if (!w || sc > w.score) w = { dev, flex, score: sc };
+    }
+    for (let dev = w.dev - 1; dev <= w.dev + 1; dev += 0.2) for (let flex = w.flex - 2; flex <= w.flex + 2; flex += 0.4) {
+      const sc = armScore(dev, flex);
+      if (sc > w.score) Object.assign(w, { dev, flex, score: sc });
+    }
+    h.setWrist(w.dev, w.flex);
+    best.wrist = { dev: +w.dev.toFixed(1), flex: +w.flex.toFixed(1) };
+    best.thumbLean = +thumbDirW(h).x.toFixed(4);
     best.armLean = +armDir(h).x.toFixed(4);
+    best.wristOffMm = +((wristAt(h).x - C.x) * 1000).toFixed(1);
     best.intrusion = intrusion(h, NW0);
     return best;
   };
@@ -247,41 +259,38 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const GIVER_ARM = new THREE.Vector3(0, -0.5, 1).normalize(), TAKER_ARM = new THREE.Vector3(0, 0.6, -0.8).normalize();
   giver.setPose(POSES.hold, { surface: false });
   taker.setPose(POSES.hold, { surface: false });
-  let line = null;
-  for (const roll of [0]) {
-    setRoll(roll);
-    const g = turnHand(giver, K_G, 1, GIVER_ARM, true);
-    const t = turnHand(taker, K_T, -1, TAKER_ARM, false);
-    const cost = 50 * (g.intrusion.mm + t.intrusion.mm)
-      + 1000 * (Math.abs(g.armLean) + Math.abs(t.armLean));
-    if (!line || cost < line.cost) line = { roll, cost };
-  }
-  setRoll(line.roll);
   const gBest = turnHand(giver, K_G, 1, GIVER_ARM, true);
   const giverAt = { p: giver.holder.position.clone(), q: giver.holder.quaternion.clone() };
   const giverArm = armDir(giver);
   const tBest = turnHand(taker, K_T, -1, TAKER_ARM, false);
   const takerAt = { p: taker.holder.position.clone(), q: taker.holder.quaternion.clone() };
   const takerArm = armDir(taker);
-  gBest.roll = tBest.roll = line.roll;
+  const takerPivot = wristAt(taker);
+  // Turning the hand about its own forearm (as a wrist does), by `ang` degrees.
+  const aboutArm = (at, ang, lift = 0) => {
+    const R = new THREE.Quaternion().setFromAxisAngle(takerArm, THREE.MathUtils.degToRad(ang));
+    return { p: at.p.clone().sub(takerPivot).applyQuaternion(R).add(takerPivot).add(W.out.clone().multiplyScalar(lift)), q: at.q.clone().premultiply(R) };
+  };
   // Waiting: as open as it can be with the notes coming in between thumb and fingers, turned about
   // the arm (diagonal, ready to receive), a little higher.
   let wBest = null;
-  for (const open of [0, 0.15, 0.3, 0.45, 0.6]) for (let ang = -15; ang <= 15; ang += 5) {
-    taker.holder.position.copy(takerAt.p).add(W.out.clone().multiplyScalar(0.012));
-    taker.holder.quaternion.copy(takerAt.q).premultiply(new THREE.Quaternion().setFromAxisAngle(takerArm, THREE.MathUtils.degToRad(ang)));
+  // Before it grasps, the hand is turned open about its forearm so you can see into the palm.
+  const TO_CAMERA = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
+  const palmFacing = (h) => new THREE.Vector3(0, 0, -1).transformDirection(h.root.matrixWorld).dot(TO_CAMERA);
+  for (const lift of [0.012, 0.025, 0.04, 0.055, 0.07]) for (const open of [0, 0.15, 0.3, 0.45]) for (let ang = -90; ang <= 90; ang += 5) {
+    const a = aboutArm(takerAt, ang, lift);
+    taker.holder.position.copy(a.p);
+    taker.holder.quaternion.copy(a.q);
     taker.holder.updateMatrixWorld(true);
     taker.setPose(mixPose(OPEN, POSES.hold, open), { surface: false });
     // the notes sweep up into it: check them below, part-way, and in place
     let hit = 0;
     for (const dz of [-0.06, -0.03, 0]) hit = Math.max(hit, intrusion(taker, { ...NW0, c: C.clone().add(W.out.clone().multiplyScalar(dz)) }).mm);
-    const score = -hit + 0.08 * Math.abs(ang) - 20 * open;
-    if (!wBest || score > wBest.score) wBest = { open, ang, hit, score };
+    const show = palmFacing(taker);
+    const score = -10 * hit + 4 * Math.min(show, 0.5) - 0.004 * Math.abs(ang) - 1.5 * open - 5 * lift;
+    if (!wBest || score > wBest.score) wBest = { lift, open, ang, hit, show: +show.toFixed(2), score };
   }
-  const takerWait = {
-    p: takerAt.p.clone().add(W.out.clone().multiplyScalar(0.012)),
-    q: takerAt.q.clone().premultiply(new THREE.Quaternion().setFromAxisAngle(takerArm, THREE.MathUtils.degToRad(wBest.ang))),
-  };
+  const takerWait = aboutArm(takerAt, wBest.ang, wBest.lift);
   const WAIT = mixPose(OPEN, POSES.hold, wBest.open);
 
   /* --- notes: three printed cards in a stack, built at the hand-off --- */
@@ -383,7 +392,12 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     const kOut = ease.in(seg(t, ...T.takerOut));
     const u = seg(t, ...T.takerClose);
     if (kOut > 0) placeAt(taker, takerAt, takerTo, kOut);
-    else if (t >= T.takerClose[0]) placeAt(taker, takerWait, takerAt, ease.inOut(seg(u, 0.1, 0.75)));
+    else if (t >= T.takerClose[0]) {
+      // as it grasps, the wrist turns the hand from open (palm showing) into the grip
+      const k = ease.inOut(seg(u, 0.1, 0.75));
+      const at_ = aboutArm(takerAt, wBest.ang * (1 - k), wBest.lift * (1 - k));
+      taker.holder.position.copy(at_.p); taker.holder.quaternion.copy(at_.q); taker.holder.updateMatrixWorld(true);
+    }
     else placeAt(taker, takerFrom, takerWait, kIn);
     taker.holder.visible = t > T.takerIn[0] && kOut < 1;
 

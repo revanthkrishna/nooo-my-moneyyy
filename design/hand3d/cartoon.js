@@ -18,6 +18,9 @@ export const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 export const LIMITS = {
   mcp: [-25, 90], spread: [-18, 18], pip: [0, 105], dip: [0, 80],
   cmcFlex: [-30, 60], cmcAbd: [-10, 70], tmcp: [-10, 60], ip: [-20, 85],
+  // wrist: bending towards the thumb side (radial) up to 20°, the little-finger side up to 35°;
+  // flexing the palm forward up to 60°, back up to 50°
+  wristDev: [-35, 20], wristFlex: [-60, 50],
 };
 const clampTo = (v, [a, b]) => Math.min(b, Math.max(a, v));
 
@@ -127,8 +130,20 @@ export class CartoonHand {
     this.forearm.add(sleeveMesh);
     this.root.add(this.forearm);
 
+    this.setWrist(0, 0);
     this.setPose({});
   }
+
+  /* Bend the wrist (degrees): dev > 0 bends the hand towards the thumb side, < 0 towards the little
+     finger; flex > 0 bends the palm forward, < 0 back. Clamped to real ranges. The hand stays put;
+     the forearm turns about the wrist. */
+  setWrist(dev = 0, flex = 0) {
+    this.wrist = { dev: clampTo(dev, LIMITS.wristDev), flex: clampTo(flex, LIMITS.wristFlex) };
+    this.forearm.rotation.set(-deg(this.wrist.flex), 0, deg(this.wrist.dev), 'XZY');
+    this.root.updateMatrixWorld(true);
+  }
+  // Direction up the forearm, from the wrist towards the elbow (world space).
+  armDir() { return new THREE.Vector3(0, -1, 0).transformDirection(this.forearm.matrixWorld); }
 
   setSkin(skin) { this.material.color.setHex(skinColor(skin)); }
 
