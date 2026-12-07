@@ -34,14 +34,14 @@ const ease = {
 // Timings in seconds.
 export const T = {
   circleIn: [0, 0.15],
-  takerIn: [0.05, 0.45], // their open hand comes down first and waits
-  giverIn: [0.22, 0.64], // your hand brings the notes up into it
-  takerClose: [0.6, 0.9], // it closes on the notes (finger timing from the video)
-  grip: [0.8, 0.9], // the notes are theirs once it has closed
-  release: [0.9, 1.02], // your thumb lifts off and your fingers relax open
-  giverBack: [0.96, 1.12], // you slide down off the notes
-  giverOut: [1.12, 1.38],
-  takerOut: [1.04, 1.4],
+  takerIn: [0.05, 0.45], // their open hand comes down first and waits, turned about 45°
+  giverIn: [0.22, 0.6], // your hand brings the notes up to it
+  takerClose: [0.52, 0.94], // it rotates and closes on the notes together, smoothly
+  grip: [0.86, 0.94], // the notes are theirs once it has closed
+  release: [0.94, 1.04], // your thumb lifts off and your fingers relax open
+  giverBack: [0.98, 1.14], // you slide down off the notes
+  giverOut: [1.14, 1.4],
+  takerOut: [1.02, 1.4], // they pull back with the notes
   circleOut: [1.44, 1.56],
   end: 1.58,
 };
@@ -49,10 +49,10 @@ export const T = {
 // Poses (degrees; cartoon.js clamps every joint to its limits).
 // Holding grip as in IMG_6135 at 14 s: the index goes forward, then hooks down at its middle joint,
 // the other fingers curled under it; the thumb lies along the index on top.
-const HOLD_FINGERS = { index: { mcp: 12, pip: 100 }, middle: { mcp: 26, pip: 102 }, ring: { mcp: 40, pip: 102 }, pinky: { mcp: 52, pip: 100 } };
+const HOLD_FINGERS = { index: { mcp: 30, pip: 82 }, middle: { mcp: 32, pip: 80 }, ring: { mcp: 36, pip: 80 }, pinky: { mcp: 40, pip: 80 } };
 const OPEN = {
   // fingers close together, spread a little and evenly (with the knuckle fan: −4°, −1.3°, 1.3°, 4°)
-  index: { mcp: 10, pip: 12, spread: 2 }, middle: { mcp: 12, pip: 14, spread: 0.2 }, ring: { mcp: 14, pip: 16, spread: -2.2 }, pinky: { mcp: 16, pip: 18, spread: -5 },
+  index: { mcp: 5, pip: 6, spread: 1 }, middle: { mcp: 6, pip: 7, spread: 0.5 }, ring: { mcp: 7, pip: 8, spread: -1 }, pinky: { mcp: 8, pip: 9, spread: -3 },
   thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 },
 };
 export const POSES = {};
@@ -131,7 +131,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     n = n.sub(d.clone().multiplyScalar(n.dot(d))).normalize();
     const Y = new THREE.Vector3(0, 1, 0);
     const yp = Y.sub(n.clone().multiplyScalar(Y.dot(n))).normalize();
-    return 0.25 * (1 - d.dot(yp));
+    return 0.12 * (1 - d.dot(yp));
   };
   const solved = giver.solveThumb(() => thumbGoal, { avoid: thumbAlong });
   POSES.hold = solved.pose;
@@ -277,7 +277,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   // Before it grasps, the hand is turned open about its forearm so you can see into the palm.
   const TO_CAMERA = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
   const palmFacing = (h) => new THREE.Vector3(0, 0, -1).transformDirection(h.root.matrixWorld).dot(TO_CAMERA);
-  for (const lift of [0.04, 0.055, 0.07]) for (const open of [0, 0.15, 0.3, 0.45]) for (let ang = -90; ang <= 90; ang += 5) {
+  for (const lift of [0.04, 0.055, 0.07]) for (const open of [0]) for (const ang of [-55, -50, -45, -40, -35, 35, 40, 45, 50, 55]) {
     const a = aboutArm(takerAt, ang, lift);
     taker.holder.position.copy(a.p);
     taker.holder.quaternion.copy(a.q);
@@ -287,7 +287,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     let hit = 0;
     for (const dz of [-0.06, -0.03, 0]) hit = Math.max(hit, intrusion(taker, { ...NW0, c: C.clone().add(W.out.clone().multiplyScalar(dz)) }).mm);
     const show = palmFacing(taker);
-    const score = -10 * hit + 4 * Math.min(show, 0.8) - 0.004 * Math.abs(ang) - 1.5 * open - 5 * lift;
+    const score = -10 * hit + 2 * show - 0.03 * Math.abs(Math.abs(ang) - 45) - 5 * lift; // about 45° (IMG_6136)
     if (!wBest || score > wBest.score) wBest = { lift, open, ang, hit, show: +show.toFixed(2), score };
   }
   const takerWait = aboutArm(takerAt, wBest.ang, wBest.lift);
@@ -324,10 +324,11 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const mean = cv.u.map((_, i) => FINGERS.reduce((a, f) => a + cv[f][i], 0) / FINGERS.length);
   const meanCurve = curveFn(cv.u, mean);
   const LEAD = { pinky: 0.06, ring: 0.04, middle: 0.02, index: 0 };
-  const curve = Object.fromEntries(FINGERS.map((f) => [f, (u) => meanCurve(Math.min(1, u + LEAD[f] * (1 - u)))]));
+  // the fingers bend while the hand rotates: the tracked curve blended with a smooth even close
+  const curve = Object.fromEntries(FINGERS.map((f) => [f, (u) => { const v = Math.min(1, u + LEAD[f] * (1 - u)); return 0.5 * meanCurve(v) + 0.5 * ease.inOut(v); }]));
   const takerPoseAt = (u, nw) => {
     const k = Object.fromEntries(FINGERS.map((f) => [f, curve[f](u)]));
-    k.thumb = ease.inOut(seg(u, 0.55, 1)); // the thumb comes down last
+    k.thumb = ease.inOut(seg(u, 0.35, 1)); // the thumb comes in a little later
     const want = { ...k };
     const pose = () => mixPose(WAIT, POSES.hold, 0, k);
     taker.setPose(pose(), { surface: false });
@@ -402,8 +403,8 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     if (kOut > 0) placeAt(taker, takerAt, takerTo, kOut);
     else if (t >= T.takerClose[0]) {
       // as it grasps, the wrist turns the hand from open (palm showing) into the grip
-      const k = ease.inOut(seg(u, 0, 0.5)); // it rotates first, then grasps (IMG_6135)
-      const down = ease.inOut(seg(u, 0.45, 0.95)); // then settles down onto the notes as it grips
+      const k = ease.inOut(seg(u, 0, 0.9)); // it rotates while the fingers bend (IMG_6136)
+      const down = ease.inOut(seg(u, 0.2, 0.95)); // and settles down onto the notes as it grips
       const at_ = aboutArm(takerAt, wBest.ang * (1 - k), wBest.lift * (1 - down));
       taker.holder.position.copy(at_.p); taker.holder.quaternion.copy(at_.q); taker.holder.updateMatrixWorld(true);
     }
