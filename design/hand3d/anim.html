@@ -41,8 +41,11 @@ const S = Number(params.get('size') || 420);       // CSS px of the square overl
 const DPR = Number(params.get('dpr') || 2);
 const PX = Math.round(S * DPR);
 // The circle peeks in from the top-right corner, cut by the top and right edges.
-const CIRCLE = { x: 0.6, y: 0.4, r: 0.52 };
-const BG_TOP = '#57f371', BG_BOTTOM = '#18c435'; // sampled from the Messages icon
+// big enough to reach the top-right corner, so the shape sits flush in it (corner at 0.566 away)
+const CIRCLE = { x: 0.6, y: 0.4, r: 0.57 };
+// circle colours (top → bottom of a mild gradient); ?bg=top,bottom to try others (hex without #)
+const BG_PARAM = (params.get('bg') || '').split(',').filter(Boolean).map((h) => '#' + h);
+const BG_TOP = BG_PARAM[0] || '#efecf5', BG_BOTTOM = BG_PARAM[1] || '#dcd6e8'; // lavender grey: neutral
 
 const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);
@@ -84,7 +87,7 @@ function draw(tSec, c2d = ctx) {
   c2d.save();
   c2d.beginPath();
   c2d.arc(CIRCLE.x * PX, CIRCLE.y * PX, CIRCLE.r * PX * k, 0, Math.PI * 2);
-  // Messages-style green, a mild gradient from lighter at the top to deeper at the bottom
+  // a mild gradient from lighter at the top to deeper at the bottom
   const grad = c2d.createLinearGradient(0, (CIRCLE.y - CIRCLE.r) * PX, 0, (CIRCLE.y + CIRCLE.r) * PX);
   grad.addColorStop(0, BG_TOP); grad.addColorStop(1, BG_BOTTOM);
   c2d.fillStyle = grad;

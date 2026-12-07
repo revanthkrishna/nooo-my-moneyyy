@@ -93,8 +93,6 @@ function noteTexture() {
   g.fillStyle = '#d3e7c8'; g.beginPath(); g.ellipse(c.width / 2, c.height / 2, 70, 86, 0, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#3d7a59'; g.font = 'bold 64px -apple-system, Helvetica, sans-serif'; g.textBaseline = 'middle';
   g.fillText('$', c.width / 2 - 18, c.height / 2 + 2);
-  g.font = 'bold 44px -apple-system, Helvetica, sans-serif';
-  g.fillText('100', 44, 64); g.fillText('100', c.width - 124, c.height - 62);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
