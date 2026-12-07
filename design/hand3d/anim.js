@@ -54,6 +54,8 @@ const OPEN = {
   thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 },
 };
 export const POSES = {};
+// The palm as three capsules (hand space), for collision checks.
+const PALM_CAPS = [-0.024, 0, 0.024].map((x) => ({ finger: 'palm', a: new THREE.Vector3(x * 0.8, 0.012, 0), b: new THREE.Vector3(x, 0.07, 0), ra: 0.014, rb: 0.014 }));
 
 const mixPose = (a, b, k, perFinger = null) => {
   const out = {};
@@ -130,11 +132,11 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   gn = gn.sub(thumbDir.clone().multiplyScalar(gn.dot(thumbDir))).normalize();
   // The notes' back face rests on whichever finger parts near the grip stick out furthest…
   let back = R_INDEX;
-  for (const c of giver.capsules()) {
+  for (const c of [...giver.capsules(), ...PALM_CAPS]) {
     if (c.finger === 'thumb') continue;
     for (let s = 0; s <= 6; s++) {
       const p = c.a.clone().lerp(c.b, s / 6);
-      if (p.distanceTo(ix) > 0.04) continue;
+      if (p.distanceTo(ix) > (c.finger === 'palm' ? 0.07 : 0.04)) continue;
       back = Math.max(back, p.sub(ix).dot(gn) + Math.max(c.ra, c.rb));
     }
   }
@@ -167,7 +169,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     const m = h.root.matrixWorld;
     const caps = h.capsules().map((c) => ({ ...c, a: c.a.clone().applyMatrix4(m), b: c.b.clone().applyMatrix4(m), r: Math.max(c.ra, c.rb) })); // (segments share joint points)
     // palm and wrist
-    for (const x of [-0.024, 0, 0.024]) caps.push({ finger: 'palm', a: new THREE.Vector3(x * 0.8, 0.012, 0).applyMatrix4(m), b: new THREE.Vector3(x, 0.07, 0).applyMatrix4(m), r: 0.014 });
+    for (const c of PALM_CAPS) caps.push({ finger: 'palm', a: c.a.clone().applyMatrix4(m), b: c.b.clone().applyMatrix4(m), r: c.ra });
     caps.push({ finger: 'arm', a: new THREE.Vector3(0, -0.01, 0).applyMatrix4(m), b: new THREE.Vector3(0, -0.2, 0).applyMatrix4(m), r: 0.036 });
     return caps;
   };
@@ -200,35 +202,72 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const handOff = (h, below) => { // keep the hand's body off the notes' face
     const palm = new THREE.Vector3(0, 0.045, 0).applyMatrix4(h.root.matrixWorld).sub(C);
     const along = palm.dot(W.out) * (below ? -1 : 1);
-    return 8 * Math.max(0, NOTE_W / 2 - along) + 4 * Math.abs(palm.dot(W.X));
+    return 8 * Math.max(0, NOTE_W / 2 - along);
   };
   const armDir = (h) => new THREE.Vector3(0, -1, 0).transformDirection(h.root.matrixWorld);
-  const bestBeta = (h, K, dirSign, armWant, below) => {
+  /* Everything on one vertical line (on screen): the forearm lies in the upright plane through the
+     notes and the wrist sits on it, with the grip at the middle of the notes' edge. Two freedoms make
+     that possible: the hand's turn about the notes' face (beta) and a small turn of the notes about
+     their own upright line (roll — they stay on the same line, just angled a little). */
+  const N0 = W.N.clone();
+  const setRoll = (roll) => {
+    W.N.copy(N0).applyAxisAngle(W.out, THREE.MathUtils.degToRad(roll));
+    W.X.crossVectors(W.N, W.out).normalize();
+  };
+  // Arm in the upright plane (no lean on screen), from the right side, nothing through the notes.
+  const lineScore = (h, armWant, below) => {
+    const a = armDir(h);
+    if (a.dot(armWant) <= 0) return -Infinity;
+    return -40 * Math.abs(a.x) + 0.5 * a.dot(armWant) - 0.3 * intrusion(h, NW0).mm - handOff(h, below);
+  };
+  const turnHand = (h, K, dirSign, armWant, below) => {
     let best = null;
-    for (let beta = -90; beta <= 90; beta += 3) {
+    for (let beta = -180; beta < 180; beta += 1) {
       place(h, beta, K, dirSign);
-      const score = armDir(h).dot(armWant) - 0.3 * intrusion(h, NW0).mm - handOff(h, below);
-      if (!best || score > best.score) best = { beta, score, intrusion: intrusion(h, NW0) };
+      const sc = lineScore(h, armWant, below);
+      if (!best || sc > best.score) best = { beta, score: sc };
+    }
+    for (let beta = best.beta - 1; beta <= best.beta + 1; beta += 0.1) {
+      place(h, beta, K, dirSign);
+      const sc = lineScore(h, armWant, below);
+      if (sc > best.score) { best.score = sc; best.beta = beta; }
     }
     place(h, best.beta, K, dirSign);
+    // (the grip stays at the middle of the edge; with this grip the wrist ends up a few cm to the
+    // thumb side of the notes' centre line, as a real hand's does)
+    best.wristOffMm = +((new THREE.Vector3().applyMatrix4(h.root.matrixWorld).x - C.x) * 1000).toFixed(1);
+    best.armLean = +armDir(h).x.toFixed(4);
+    best.intrusion = intrusion(h, NW0);
     return best;
   };
 
-  // You hold the bottom centre (grip point 2.2 cm up from the edge); they hold the top centre.
-  const K_G = C.clone().sub(W.out.clone().multiplyScalar(NOTE_W / 2 - 0.022));
-  const K_T = C.clone().add(W.out.clone().multiplyScalar(NOTE_W / 2 - 0.022));
+  // You hold near the bottom centre (grip point 2.7 cm in from the edge); they hold near the top centre.
+  const K_G = C.clone().sub(W.out.clone().multiplyScalar(NOTE_W / 2 - 0.027));
+  const K_T = C.clone().add(W.out.clone().multiplyScalar(NOTE_W / 2 - 0.027));
+  const GIVER_ARM = new THREE.Vector3(0, -0.5, 1).normalize(), TAKER_ARM = new THREE.Vector3(0, 0.6, -0.8).normalize();
   giver.setPose(POSES.hold, { surface: false });
-  const gBest = bestBeta(giver, K_G, 1, new THREE.Vector3(0, -0.5, 1).normalize(), true);
+  taker.setPose(POSES.hold, { surface: false });
+  let line = null;
+  for (const roll of [0]) {
+    setRoll(roll);
+    const g = turnHand(giver, K_G, 1, GIVER_ARM, true);
+    const t = turnHand(taker, K_T, -1, TAKER_ARM, false);
+    const cost = 50 * (g.intrusion.mm + t.intrusion.mm)
+      + 1000 * (Math.abs(g.armLean) + Math.abs(t.armLean));
+    if (!line || cost < line.cost) line = { roll, cost };
+  }
+  setRoll(line.roll);
+  const gBest = turnHand(giver, K_G, 1, GIVER_ARM, true);
   const giverAt = { p: giver.holder.position.clone(), q: giver.holder.quaternion.clone() };
   const giverArm = armDir(giver);
-  taker.setPose(POSES.hold, { surface: false });
-  const tBest = bestBeta(taker, K_T, -1, new THREE.Vector3(0, 0.6, -0.8).normalize(), false);
+  const tBest = turnHand(taker, K_T, -1, TAKER_ARM, false);
   const takerAt = { p: taker.holder.position.clone(), q: taker.holder.quaternion.clone() };
   const takerArm = armDir(taker);
+  gBest.roll = tBest.roll = line.roll;
   // Waiting: as open as it can be with the notes coming in between thumb and fingers, turned about
   // the arm (diagonal, ready to receive), a little higher.
   let wBest = null;
-  for (const open of [0, 0.15, 0.3, 0.45, 0.6]) for (let ang = -50; ang <= 50; ang += 5) {
+  for (const open of [0, 0.15, 0.3, 0.45, 0.6]) for (let ang = -15; ang <= 15; ang += 5) {
     taker.holder.position.copy(takerAt.p).add(W.out.clone().multiplyScalar(0.012));
     taker.holder.quaternion.copy(takerAt.q).premultiply(new THREE.Quaternion().setFromAxisAngle(takerArm, THREE.MathUtils.degToRad(ang)));
     taker.holder.updateMatrixWorld(true);
@@ -292,7 +331,25 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
       k[f] = lo;
       taker.setPose(pose(), { surface: false });
     }
-    return pose();
+    // If the thumb is still in the notes' way (the hand turning to close), it swings outwards just
+    // enough to clear them first, as a real thumb does.
+    const only = (c) => c.finger !== 'thumb';
+    let out = pose();
+    if (intrusion(taker, nw, only).mm > 0) {
+      const lifted = (l) => { const p = pose(); p.thumb = { ...p.thumb, cmcAbd: (p.thumb.cmcAbd || 0) + 35 * l, cmcFlex: (p.thumb.cmcFlex || 0) - 15 * l }; return p; };
+      let lo = 0, hi = 1;
+      taker.setPose(lifted(1), { surface: false });
+      if (intrusion(taker, nw, only).mm <= 0) {
+        for (let i = 0; i < 7; i++) {
+          const mid = (lo + hi) / 2;
+          taker.setPose(lifted(mid), { surface: false });
+          if (intrusion(taker, nw, only).mm > 0) lo = mid; else hi = mid;
+        }
+      }
+      out = lifted(hi);
+      taker.setPose(out, { surface: false });
+    }
+    return out;
   };
 
   const placeAt = (h, a, b, k) => {
