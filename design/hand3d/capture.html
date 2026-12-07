@@ -157,7 +157,11 @@ const tracker = await HandLandmarker.createFromOptions(files, {
   minHandDetectionConfidence: 0.4,
 });
 
-const index = await (await fetch('../reference/frames/index.json')).json().catch(() => []);
+// ?only=IMG_6128 shows just the images from that file.
+const only = new URLSearchParams(location.search).get('only');
+const index = (await (await fetch('../reference/frames/index.json')).json().catch(() => []))
+  .filter((it) => !only || it.source.startsWith(only));
+const cards = [];
 if (!index.length) {
   document.getElementById('grid').innerHTML = '<p class="note">No photos yet. Put photos or videos in design/reference/ and run <code>npm run prepare</code>, then reload.</p>';
 }
@@ -175,6 +179,7 @@ for (let i = 0; i < index.length; i++) {
     found++;
     const pose = hand.applyLandmarks(world);
     const id = `${i}:${h}`;
+    cards.push({ id, source: item.source, t: item.t, wrist: res.landmarks[h][0], pose });
     const card = document.createElement('div');
     card.className = 'card';
     card.dataset.id = id;
@@ -207,7 +212,7 @@ for (let i = 0; i < index.length; i++) {
   });
 }
 status(`${found} hands found in ${index.length} images.`);
-window.DBG = { tracker, hand, index, THREE };
+window.DBG = { tracker, hand, index, THREE, cards, renderHand, renderPhoto };
 document.title += ' · ready';
 </script>
 </body>

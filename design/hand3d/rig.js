@@ -280,15 +280,19 @@ export class Hand {
   setPose(pose = {}) {
     const b = this.bones;
     for (const [n, q] of Object.entries(this.rest)) b[n].quaternion.copy(q);
-    if (pose.quats) {
-      // a captured pose: local rotations per bone
-      for (const [n, q] of Object.entries(pose.quats)) if (b[n]) b[n].quaternion.fromArray(q);
-      this.root.updateMatrixWorld(true);
-      return;
-    }
     const rot = (name, x = 0, y = 0, z = 0) => {
       b[name].quaternion.multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(deg(x), deg(y), deg(z), 'XYZ')));
     };
+    if (pose.quats) {
+      // A captured pose: local rotations per bone. With `thumb` (angles, as below) as well, the
+      // thumb uses those angles instead of its captured rotation.
+      for (const [n, q] of Object.entries(pose.quats)) {
+        if (b[n] && !(pose.thumb && THUMB.includes(n))) b[n].quaternion.fromArray(q);
+      }
+      (pose.thumb || []).forEach((r, i) => rot(THUMB[i], ...r));
+      this.root.updateMatrixWorld(true);
+      return;
+    }
     const cs = this.curlSign, ss = this.spreadSign;
     (pose.fingers || []).forEach((f, i) => {
       const [p = 0, mid = 0, d = 0, s = 0] = f;
@@ -300,6 +304,15 @@ export class Hand {
     this.root.updateMatrixWorld(true);
   }
 
+  /* A captured pose's thumb as angles (the form setPose / solveThumb use), so it can be fine-tuned. */
+  thumbAngles(quats) {
+    return THUMB.map((n) => {
+      const q = this.rest[n].clone().invert().multiply(new THREE.Quaternion().fromArray(quats[n]));
+      const e = new THREE.Euler().setFromQuaternion(q, 'XYZ');
+      return [e.x, e.y, e.z].map((r) => +THREE.MathUtils.radToDeg(r).toFixed(1));
+    });
+  }
+
   /* Thumb angles (and optionally index curl) that bring the thumb tip to target() (model space). */
   solveThumb(fingers, target, { index = false, indexLim = [[-70, 0], [-80, 0], [-60, 0]], starts = 30, avoid = null, seed = null, wide = false } = {}) {
     // `wide` allows the thumb to reach across in front of the fingers (opposition), with a small
@@ -308,10 +321,13 @@ export class Hand {
       ? [[-90, 90], [-90, 90], [-80, 80], [-80, 40], [-40, 80], [-40, 40], [-40, 40], [-40, 90]]
       : [[-60, 60], [-60, 60], [-60, 60], [-50, 30], [-30, 50], [-30, 30], [-30, 30], [-30, 60]];
     if (index) lim.push(...indexLim);
-    const mk = (v) => ({
-      fingers: index ? [[v[8], v[9], v[10], fingers[0][3] || 0], ...fingers.slice(1)] : fingers,
-      thumb: [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], 0]],
-    });
+    // `fingers` may also be a captured pose ({ quats }): its fingers are kept and the thumb solved.
+    const twist = seed ? seed[2][2] || 0 : 0;
+    const mk = (v) => {
+      const thumb = [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], twist]];
+      if (!Array.isArray(fingers)) return { quats: fingers.quats, thumb };
+      return { fingers: index ? [[v[8], v[9], v[10], fingers[0][3] || 0], ...fingers.slice(1)] : fingers, thumb };
+    };
     const cost = (v) => {
       this.setPose(mk(v));
       let pen = 0;
@@ -336,7 +352,7 @@ export class Hand {
       }
       if (!best || c < best.c) best = { c, v };
     }
-    const pose = mk(best.v.map(Math.round));
+    const pose = mk(best.v.map((x) => Math.round(x * 2) / 2));
     this.setPose(pose);
     return { pose, mm: +(best.c * 1000).toFixed(1) };
   }

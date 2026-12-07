@@ -2,7 +2,7 @@
 
 A Chrome extension that plays a short animation whenever you make a purchase online.
 
-A mint circle peeks in from the top-right corner of the page. Seen as if you were standing at a counter: your right hand comes straight up from the bottom, wrist straight and palm facing left like a handshake, holding three notes upright (fingers bent at the knuckles behind them, thumb across the front). The other person's hand comes from the top with the palm turned diagonally, turns sideways as it comes down over the notes, and closes with index and middle fingers on the front and the thumb behind. You slide down off the notes and drop back; they lift away with them; the circle pops away, all in about 1.6 seconds. The grips follow reference videos kept in `design/reference/` (not in git).
+A mint circle peeks in from the top-right corner of the page. Seen as if you were standing at a counter: your right hand comes straight up from the bottom, wrist straight and palm facing left, holding three notes in a key grip (fingers curled underneath, thumb pressing on top). The other person's open hand comes down from the top, turned diagonally, curls its fingers, slides onto the far edge of the notes and closes its thumb on them. You lift your thumb and draw back; they lift away with the notes; the circle pops away, all in about 1.6 seconds. The finger shapes are copied from a real hand-off on video with a hand tracker (`design/hand3d/capture.html`, saved in `design/hand3d/captured-poses.json`); the videos stay in `design/reference/` (not in git).
 
 ## Try it
 

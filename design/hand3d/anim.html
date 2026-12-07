@@ -60,8 +60,9 @@ scene.add(sun);
 const anim = await createAnim(scene, '../../assets/hands/');
 const cam = new THREE.PerspectiveCamera(26, 1, 0.05, 10);
 const ELEV = THREE.MathUtils.degToRad(Number(params.get('elev') || 45));
-const DIST = Number(params.get('dist') || 0.62);
-const target = anim.layout.noteCentre.clone().add(new THREE.Vector3(0.02, -0.02, 0.0)); // frame the hands, not just the notes
+const DIST = Number(params.get('dist') || 0.72);
+// frame the hands, not just the notes: a little towards their hand, which comes in from the far side
+const target = anim.layout.noteCentre.clone().add(new THREE.Vector3(0.02, -0.02, Number(params.get('tz') || -0.08)));
 cam.position.set(target.x, target.y + Math.sin(ELEV) * DIST, target.z + Math.cos(ELEV) * DIST);
 cam.lookAt(target);
 // Shift the view so the hand-off sits at the circle's centre.
