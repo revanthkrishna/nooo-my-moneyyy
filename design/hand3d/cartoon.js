@@ -37,14 +37,16 @@ const THUMB_DEF = { base: new THREE.Vector3(-0.027, 0.024, -0.005), len: [0.036,
 
 // Skin tones to choose from (emoji-style range, light → dark). The animation takes one by name.
 export const SKIN_TONES = {
-  light: 0xf7cfae,
-  'medium-light': 0xedb48b,
-  medium: 0xcd8f62,
-  'medium-dark': 0x9c6540,
-  dark: 0x6a4127,
+  // light, medium and dark matched to the reference emoji hands as rendered (base colours tuned so the
+  // lit hand averages to the reference); the two in-between tones mixed
+  light: 0xffd1a3,
+  'medium-light': 0xcaa07c,
+  medium: 0x966f57,
+  'medium-dark': 0x684e40,
+  dark: 0x3b2d29,
 };
 export const DEFAULT_SKIN = 'medium-light';
-export const SLEEVE = 0x4f9fe3, CUFF = 0xffffff;
+export const SLEEVE = 0x0074b4, CUFF = 0xffffff; // sleeve blue matched to the reference as rendered
 const skinColor = (s) => (typeof s === 'string' ? SKIN_TONES[s] ?? SKIN_TONES[DEFAULT_SKIN] : s);
 
 // Signed distances.
@@ -111,7 +113,7 @@ export class CartoonHand {
     // Sleeve down the forearm (−Y).
     const lathe = (pts, color) => {
       const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 48),
-        new THREE.MeshPhysicalMaterial({ color, roughness: 0.7, sheen: 0.4, sheenColor: 0xffffff }));
+        new THREE.MeshPhysicalMaterial({ color, roughness: 0.6, sheen: 0.1, sheenColor: 0xffffff }));
       m.castShadow = true; m.receiveShadow = true;
       return m;
     };
