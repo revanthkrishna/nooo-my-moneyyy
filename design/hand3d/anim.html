@@ -51,11 +51,12 @@ gl.setClearColor(0x000000, 0);
 gl.shadowMap.enabled = true;
 gl.shadowMap.type = THREE.VSMShadowMap;
 gl.toneMapping = THREE.ACESFilmicToneMapping;
-gl.toneMappingExposure = 1.05;
+gl.toneMappingExposure = 1.0;
 gl.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
-const anim = await createAnim(scene);
+// ?skin=light | medium-light | medium | medium-dark | dark
+const anim = await createAnim(scene, { skin: params.get('skin') || undefined });
 addLights(scene, { shadowBox: 0.3, target: anim.layout.noteCentre });
 const cam = new THREE.PerspectiveCamera(26, 1, 0.05, 10);
 const ELEV = THREE.MathUtils.degToRad(Number(params.get('elev') || 45));

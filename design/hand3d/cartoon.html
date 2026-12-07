@@ -5,10 +5,10 @@
 <title>Cartoon hand · poses</title>
 <style>
   body { margin: 0; padding: 16px; background: #f3efe7; font: 14px/1.4 -apple-system, system-ui, sans-serif; color: #222; }
-  #grid { display: grid; grid-template-columns: repeat(4, 340px); gap: 12px; }
+  #grid { display: grid; grid-template-columns: repeat(5, 260px); gap: 12px; }
   figure { margin: 0; background: #fff; border-radius: 12px; overflow: hidden; }
   figcaption { padding: 8px 12px; }
-  canvas { display: block; width: 340px; height: 340px; }
+  canvas { display: block; width: 260px; height: 260px; }
 </style>
 <script type="importmap">
 { "imports": {
@@ -21,7 +21,7 @@
 <div id="grid"></div>
 <script type="module">
 import * as THREE from 'three';
-import { CartoonHand, addLights } from './cartoon.js';
+import { CartoonHand, addLights, SKIN_TONES } from './cartoon.js';
 
 const PX = 680;
 const gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -30,15 +30,16 @@ gl.setSize(PX, PX);
 gl.shadowMap.enabled = true;
 gl.shadowMap.type = THREE.VSMShadowMap;
 gl.toneMapping = THREE.ACESFilmicToneMapping;
-gl.toneMappingExposure = 1.05;
+gl.toneMappingExposure = 1.0;
 gl.outputColorSpace = THREE.SRGBColorSpace;
 
 // Poses, in degrees, within the joint limits (see cartoon.js).
 const POSES = {
   'Open': { index: { spread: -6 }, middle: {}, ring: { spread: 5 }, pinky: { spread: 11 }, thumb: { cmcAbd: 18 } },
   'Waiting, palm up': {
-    index: { mcp: 12, pip: 14, spread: -5 }, middle: { mcp: 16, pip: 18 }, ring: { mcp: 20, pip: 22, spread: 4 }, pinky: { mcp: 25, pip: 26, spread: 9 },
-    thumb: { cmcAbd: 30, cmcFlex: 8, mcp: 6, ip: 10 },
+    // as in the animation: fingers close together, spread a little and evenly
+    index: { mcp: 10, pip: 12, spread: 2 }, middle: { mcp: 12, pip: 14, spread: 0.2 }, ring: { mcp: 14, pip: 16, spread: -2.2 }, pinky: { mcp: 16, pip: 18, spread: -5 },
+    thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 },
   },
   'Holding the notes': {
     index: { mcp: 62, pip: 75 }, middle: { mcp: 70, pip: 85 }, ring: { mcp: 76, pip: 90 }, pinky: { mcp: 80, pip: 92 },
@@ -124,6 +125,26 @@ for (const [name, pose] of Object.entries(POSES)) {
   scene.remove(hand.holder);
   if (hand.notes) { hand.root.remove(hand.notes); hand.notes = null; }
 }
+// Skin tones: the open hand in each.
+for (const tone of Object.keys(SKIN_TONES)) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xd9f2e6);
+  addLights(scene, { shadowBox: 0.2, target: new THREE.Vector3(0, 0.06, 0) });
+  hand.setSkin(tone);
+  scene.add(hand.holder);
+  hand.setPose(POSES['Waiting, palm up']);
+  hand.holder.rotation.set(-0.1, 0.25, 0);
+  hand.holder.position.set(0, -0.06, 0);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 5);
+  cam.position.set(0, 0, 0.62); cam.lookAt(0, 0, 0);
+  gl.render(scene, cam);
+  const c = document.createElement('canvas'); c.width = c.height = PX;
+  c.getContext('2d').drawImage(gl.domElement, 0, 0);
+  const fig = document.createElement('figure'); const cap = document.createElement('figcaption');
+  cap.textContent = 'Skin: ' + tone; fig.append(c, cap); grid.append(fig);
+  scene.remove(hand.holder);
+}
+hand.setSkin('medium-light');
 window.HAND = hand;
 document.title += ' · ready';
 </script>

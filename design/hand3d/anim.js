@@ -12,7 +12,7 @@
 
    Everything is a pure function of time t, so frames can be rendered in any order. */
 import * as THREE from 'three';
-import { CartoonHand, FINGERS } from './cartoon.js';
+import { CartoonHand, FINGERS, DEFAULT_SKIN } from './cartoon.js';
 
 export const MINT = '#62D3A1';
 export const NOTES = 3;
@@ -49,7 +49,8 @@ export const T = {
 // Poses (degrees; cartoon.js clamps every joint to its limits).
 const HOLD_FINGERS = { index: { mcp: 62, pip: 75 }, middle: { mcp: 70, pip: 85 }, ring: { mcp: 76, pip: 90 }, pinky: { mcp: 80, pip: 92 } };
 const OPEN = {
-  index: { mcp: 10, pip: 12, spread: -5 }, middle: { mcp: 13, pip: 15 }, ring: { mcp: 17, pip: 19, spread: 4 }, pinky: { mcp: 22, pip: 24, spread: 9 },
+  // fingers close together, spread a little and evenly (with the knuckle fan: −4°, −1.3°, 1.3°, 4°)
+  index: { mcp: 10, pip: 12, spread: 2 }, middle: { mcp: 12, pip: 14, spread: 0.2 }, ring: { mcp: 14, pip: 16, spread: -2.2 }, pinky: { mcp: 16, pip: 18, spread: -5 },
   thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 },
 };
 export const POSES = {};
@@ -93,10 +94,11 @@ function noteTexture() {
   return tex;
 }
 
-export async function createAnim(scene, captured = null) {
+/* createAnim(scene, { skin }): skin = a tone name from SKIN_TONES in cartoon.js (both hands). */
+export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null } = {}) {
   captured = captured || await (await fetch(new URL('./captured-poses.json', import.meta.url))).json();
-  const giver = new CartoonHand({ sleeve: 0x5aa8e6 });
-  const taker = new CartoonHand({ sleeve: 0xf2b44c });
+  const giver = new CartoonHand({ skin });
+  const taker = new CartoonHand({ skin });
   scene.add(giver.holder, taker.holder);
 
   // The notes stand upright at C, leaning back 25°, facing you.

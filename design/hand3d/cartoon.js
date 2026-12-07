@@ -32,7 +32,17 @@ const FINGER_DEF = {
 };
 const THUMB_DEF = { base: new THREE.Vector3(-0.027, 0.024, -0.005), len: [0.036, 0.027, 0.025], r: [0.0155, 0.0135, 0.0122] };
 
-export const SKIN = 0xf4c3a0;
+// Skin tones to choose from (emoji-style range, light → dark). The animation takes one by name.
+export const SKIN_TONES = {
+  light: 0xf7cfae,
+  'medium-light': 0xedb48b,
+  medium: 0xcd8f62,
+  'medium-dark': 0x9c6540,
+  dark: 0x6a4127,
+};
+export const DEFAULT_SKIN = 'medium-light';
+export const SLEEVE = 0x4f9fe3, CUFF = 0xffffff;
+const skinColor = (s) => (typeof s === 'string' ? SKIN_TONES[s] ?? SKIN_TONES[DEFAULT_SKIN] : s);
 
 // Signed distances.
 function sdCapsule(p, a, b, ra, rb) {
@@ -47,7 +57,7 @@ function smin(a, b, k) {
 }
 
 export class CartoonHand {
-  constructor({ sleeve = 0x5aa8e6, cuff = 0xffffff, skin = SKIN, resolution = 84 } = {}) {
+  constructor({ sleeve = SLEEVE, cuff = CUFF, skin = DEFAULT_SKIN, resolution = 84 } = {}) {
     this.holder = new THREE.Group(); // place/turn the whole hand with this
     this.root = new THREE.Group(); // hand space: wrist at the origin
     this.holder.add(this.root);
@@ -84,7 +94,7 @@ export class CartoonHand {
     }
 
     // Surface.
-    this.material = new THREE.MeshPhysicalMaterial({ color: skin, roughness: 0.62, sheen: 0.6, sheenRoughness: 0.5, sheenColor: 0xffd9c4, clearcoat: 0.08, clearcoatRoughness: 0.6 });
+    this.material = new THREE.MeshPhysicalMaterial({ color: skinColor(skin), roughness: 0.5, sheen: 0.3, sheenRoughness: 0.45, sheenColor: 0xffd2b8, clearcoat: 0.12, clearcoatRoughness: 0.5 });
     this.box = 0.24; // edge of the cube the surface lives in (hand space, centred below)
     this.mc = new MarchingCubes(resolution, this.material, false, false, 90000);
     this.mc.isolation = 0;
@@ -120,6 +130,8 @@ export class CartoonHand {
 
     this.setPose({});
   }
+
+  setSkin(skin) { this.material.color.setHex(skinColor(skin)); }
 
   /* Pose: { index: { mcp, pip, dip?, spread }, middle…, ring…, pinky…, thumb: { cmcFlex, cmcAbd, mcp, ip } }
      in degrees; anything left out is 0; everything is clamped to the joint limits. */
@@ -263,9 +275,9 @@ export class CartoonHand {
 
 // Soft studio lighting with shadows, for a scene that shows these hands.
 export function addLights(scene, { shadowBox = 0.25, target = new THREE.Vector3() } = {}) {
-  const hemi = new THREE.HemisphereLight(0xfff6ee, 0xf3cdb6, 1.35);
+  const hemi = new THREE.HemisphereLight(0xfff4ea, 0xd9a988, 0.85);
   scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xffffff, 2.1);
+  const key = new THREE.DirectionalLight(0xfff8f0, 3.0);
   key.position.copy(target).add(new THREE.Vector3(-0.35, 0.6, 0.55));
   key.target.position.copy(target);
   key.castShadow = true;

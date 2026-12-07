@@ -2,7 +2,8 @@
 /* Renders the 3D purchase animation (design/hand3d/anim.html) into WebP frames for the extension:
      src/anim/frames/000.webp … and src/anim/anim.json
    Needs the test server running (npm run serve) and Google Chrome installed.
-   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] */
+   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] [--skin medium-light]
+   (skin tones: light, medium-light, medium, medium-dark, dark — see design/hand3d/cartoon.js) */
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,7 +18,8 @@ const SIZE = arg('size', 320);
 const DPR = arg('dpr', 2);
 const FPS = arg('fps', 24);
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dpr=${DPR}`;
+const SKIN = (() => { const i = process.argv.indexOf('--skin'); return i > 0 ? process.argv[i + 1] : 'medium-light'; })();
+const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dpr=${DPR}&skin=${SKIN}`;
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
