@@ -81,23 +81,22 @@ const curveFn = (us, vs) => {
   };
 };
 
-// Banknote look: a printed face on a thin card, in the flat greens of the reference note icon
-// (design/out/ref, the user's sample): dark outline, mid-green frame, lime panel with cut-in corners
-// and its own dark border, a green medallion with a lime $, and a green dot either side.
-// (texture colours a little darker than the icon's #1f2d24 / #75bd68 / #c8e279, so they come out
-// matching it under the scene's light)
-export const NOTE_COLOURS = { ink: '#17231b', frame: '#61ae5f', panel: '#b1d271', mark: '#61ae5f' };
+// Banknote look: a printed face on a thin card, in the greens of the user's reference note icon
+// (#75bd68 frame, #c8e279 panel) but soft like the hands, with no dark outlines: a green frame,
+// a lime panel with cut-in corners, a green medallion with a lime $, and a green dot either side.
+// (texture colours a little darker than the icon's, so they come out matching it under the scene's
+// light; the card's edges are a deeper green)
+export const NOTE_COLOURS = { frame: '#61ae5f', panel: '#b1d271', mark: '#61ae5f', edge: '#4f9650' };
 function noteTexture() {
   const c = document.createElement('canvas');
   const W = 624, H = 264;
   c.width = W; c.height = H;
   const g = c.getContext('2d');
-  const { ink, frame, panel, mark } = NOTE_COLOURS;
-  // the card: green, with a dark outline around its edge
+  const { frame, panel, mark } = NOTE_COLOURS;
+  // the card: green all over
   g.fillStyle = frame; g.fillRect(0, 0, W, H);
-  g.strokeStyle = ink; g.lineWidth = 12; g.strokeRect(6, 6, W - 12, H - 12);
   // the panel: inset from the edge, each corner cut in by a quarter circle
-  const x0 = 30, y0 = 28, x1 = W - 30, y1 = H - 28, r = 40;
+  const x0 = 26, y0 = 24, x1 = W - 26, y1 = H - 24, r = 40;
   g.beginPath();
   g.moveTo(x0 + r, y0);
   g.lineTo(x1 - r, y0); g.arc(x1, y0, r, Math.PI, Math.PI / 2, true);
@@ -106,7 +105,6 @@ function noteTexture() {
   g.lineTo(x0, y0 + r); g.arc(x0, y0, r, Math.PI / 2, 0, true);
   g.closePath();
   g.fillStyle = panel; g.fill();
-  g.strokeStyle = ink; g.lineWidth = 9; g.lineJoin = 'round'; g.stroke();
   // the medallion with the $, and a dot either side
   g.fillStyle = mark;
   g.beginPath(); g.arc(W / 2, H / 2, 82, 0, Math.PI * 2); g.fill();
@@ -332,8 +330,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   scene.add(notes);
   const tex = noteTexture();
   const face = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.8, sheen: 0.08, sheenColor: 0xffffff });
-  // dark edges, so each note in the stack reads with its outline, as in the reference icon
-  const edge = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(NOTE_COLOURS.ink), roughness: 0.8 });
+  const edge = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(NOTE_COLOURS.edge), roughness: 0.8 });
   for (let i = 0; i < NOTES; i++) {
     const k = i - (NOTES - 1) / 2;
     const m = new THREE.Mesh(new THREE.BoxGeometry(NOTE_W, NOTE_H, STACK / NOTES), [edge, edge, edge, edge, face, face]);
