@@ -1,4 +1,4 @@
-# purchase-hands
+# nooo... my moneyyy
 
 A Chrome extension that plays a short animation whenever you make a purchase online.
 
@@ -8,7 +8,7 @@ A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind 
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
 2. Click **Load unpacked** and pick this folder.
-3. Pin **Purchase Hands** in the toolbar, open any normal web page, and click **Play test animation** in its popup.
+3. Pin **nooo... my moneyyy** in the toolbar, open any normal web page, and click **Play test animation** in its popup.
 
 The popup is a testing panel. It has a test button and a list of recent detections showing which clues matched. **Clear** also forgets which orders already played, so test pages can play again.
 

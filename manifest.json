@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Purchase Hands",
+  "name": "nooo... my moneyyy",
   "version": "0.1.0",
   "description": "Plays a little hand-to-hand money animation whenever you make a purchase online.",
   "permissions": [
@@ -39,7 +39,7 @@
   ],
   "action": {
     "default_popup": "src/popup.html",
-    "default_title": "Purchase Hands"
+    "default_title": "nooo... my moneyyy"
   },
   "web_accessible_resources": [
     {
