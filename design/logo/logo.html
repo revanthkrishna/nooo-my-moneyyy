@@ -18,7 +18,7 @@
 <div id="dark" class="row dark"></div>
 <script>
 // The extension's logo: the money-with-wings picture inside the animation's triangle (same Reuleaux shape,
-// same tilt, same rounded corners), on a plain gradient in the overlay's smoky slate. exportIcons() gives PNG data URLs for every size (scripts/render-logo.mjs).
+// same tilt, same rounded corners), on a solid deep slate. exportIcons() gives PNG data URLs for every size (scripts/render-logo.mjs).
 const PH = window.PurchaseHandsAnimation;
 
 // the animation's shape, centred in the square with a little margin
@@ -63,10 +63,8 @@ img.onload = () => {
 function drawLogo(ctx, px) {
   const path = shapePath(px);
   ctx.clearRect(0, 0, px, px);
-  // a plain gradient in a deep slate, lighter at the top right
-  const base = ctx.createLinearGradient(px, 0, 0, px);
-  base.addColorStop(0, '#4a5360'); base.addColorStop(1, '#232a34');
-  ctx.fillStyle = base; ctx.fill(path);
+  // a solid deep slate (the middle of the old #4a5360 → #232a34 gradient)
+  ctx.fillStyle = '#363e4a'; ctx.fill(path);
 
   // the picture, with a soft shadow so it sits up off the background
   ctx.save();
