@@ -42,9 +42,6 @@ const FINGER_DEF = {
    tapering a little to a round tip as wide as its shaft. */
 const THUMB_DEF = { base: new THREE.Vector3(-0.026, 0.024, -0.005), len: [0.033, 0.021, 0.019], r: [0.017, 0.0125, 0.0115], rTip: 0.0118 };
 // for the grip in anim.js: the index finger's middle segment, and the thumb at the centre of its pad
-// Rounding of the thumb's joints (m): this much per unit of sin(bend), at most THUMB_JOINT_ROUND_MAX;
-// none when straight, so a straight thumb doesn't swell.
-const THUMB_JOINT_ROUND = 0.05, THUMB_JOINT_ROUND_MAX = 0.018;
 export const R_INDEX = FINGER_DEF.index.r[1], R_THUMB = (THUMB_DEF.r[2] + THUMB_DEF.rTip) / 2;
 
 // Skin tones to choose from (emoji-style range, light → dark). The animation takes one by name.
@@ -270,12 +267,6 @@ export class CartoonHand {
     for (const f of FINGERS) knuckles[f] = this.at(this.joints[f].mcp);
     knuckles.thumb = this.at(this.joints.thumb.cmc);
     const chains = [...FINGERS, 'thumb'].map((f) => caps.filter((c) => c.finger === f));
-    // how much to round each thumb joint: grows with the bend there (sin of the angle between segments)
-    const thumbBlend = chains[4].slice(1).map((c, j) => {
-      const prev = chains[4][j];
-      const u = prev.b.clone().sub(prev.a).normalize(), v = c.b.clone().sub(c.a).normalize();
-      return Math.min(THUMB_JOINT_ROUND_MAX, THUMB_JOINT_ROUND * u.cross(v).length());
-    });
     // quick bounds per chain
     const bounds = chains.map((ch) => {
       const b = new THREE.Box3();
@@ -302,10 +293,7 @@ export class CartoonHand {
             // the finger itself: a plain union of its segments — one even tube when straight, a round
             // knuckle outside and a clean crease inside when bent (blending them swells the joints)
             let df = Infinity;
-            if (i < 4) for (const c of chains[i]) df = Math.min(df, sdCapsule(p, c.a, c.b, c.ra, c.rb));
-            // the thumb: its joints blended by how far each is bent — straight, it stays one even tube
-            // (no swelling); bent, the joint rounds over instead of showing a crease and a step
-            else chains[i].forEach((c, j) => { df = smin(df, sdCapsule(p, c.a, c.b, c.ra, c.rb), j ? thumbBlend[j - 1] : 0); });
+            for (const c of chains[i]) df = Math.min(df, sdCapsule(p, c.a, c.b, c.ra, c.rb));
             // blended into the palm only near its knuckle, so neighbouring fingers stay apart
             const f = i < 4 ? FINGERS[i] : 'thumb';
             // (the thumb over a wider area: a broad web into the palm, not a neck)

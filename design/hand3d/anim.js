@@ -81,19 +81,15 @@ const curveFn = (us, vs) => {
   };
 };
 
-// Banknote look: a printed face on a thin card. Greens from the user's reference note icon
-// (#c8e279 lime, #75bd68 green), set a little darker here so they come out matching it under the
-// scene's light.
-export const NOTE_COLOURS = { paper: '#acd069', print: '#55aa54' };
+// Banknote look: a printed face on a thin card.
 function noteTexture() {
   const c = document.createElement('canvas');
   c.width = 624; c.height = 264;
   const g = c.getContext('2d');
-  const { paper, print } = NOTE_COLOURS;
-  g.fillStyle = paper; g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = print; g.lineWidth = 10; g.strokeRect(18, 18, c.width - 36, c.height - 36);
-  g.fillStyle = print; g.beginPath(); g.ellipse(c.width / 2, c.height / 2, 70, 86, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = paper; g.font = 'bold 64px -apple-system, Helvetica, sans-serif'; g.textBaseline = 'middle';
+  g.fillStyle = '#eef4e2'; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = '#3d7a59'; g.lineWidth = 10; g.strokeRect(18, 18, c.width - 36, c.height - 36);
+  g.fillStyle = '#d3e7c8'; g.beginPath(); g.ellipse(c.width / 2, c.height / 2, 70, 86, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = '#3d7a59'; g.font = 'bold 64px -apple-system, Helvetica, sans-serif'; g.textBaseline = 'middle';
   g.fillText('$', c.width / 2 - 18, c.height / 2 + 2);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -278,14 +274,10 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   // Before it grasps, the hand is turned open about its forearm so you can see into the palm.
   const TO_CAMERA = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
   const palmFacing = (h) => new THREE.Vector3(0, 0, -1).transformDirection(h.root.matrixWorld).dot(TO_CAMERA);
-  // The thumb waits out beside the index finger (not across the palm towards the middle finger),
-  // already stretched out sideways as it will be in the grip, so closing only bends it in onto the
-  // notes — it never has to swing out round them and come back. It may wait a little further out
-  // still (thumbOut) to let the notes in.
-  const WAIT_THUMB = { cmcFlex: -35, cmcAbd: 30, mcp: 6, ip: 8 };
+  // the thumb may wait a little further out (swung away from the fingers) to let the notes in
   const waitPose = (open, thumbOut) => {
     const p = mixPose(OPEN, POSES.hold, open);
-    p.thumb = { ...WAIT_THUMB, cmcAbd: WAIT_THUMB.cmcAbd + thumbOut };
+    p.thumb = { ...p.thumb, cmcAbd: (p.thumb.cmcAbd || 0) + thumbOut };
     return p;
   };
   // where the notes pass on their way in: up your arm's line as your hand brings them (and, to be
@@ -307,7 +299,6 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   }
   const takerWait = aboutArm(takerAt, wBest.ang, wBest.lift);
   const WAIT = waitPose(wBest.open, wBest.thumbOut);
-  let lastLift = 0; // how far the thumb had to swing out round the notes at the last takerPoseAt (checks)
 
   /* --- notes: three printed cards in a stack, built at the hand-off --- */
   const notes = new THREE.Group();
@@ -315,7 +306,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   scene.add(notes);
   const tex = noteTexture();
   const face = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.75, sheen: 0.3, sheenColor: 0xffffff });
-  const edge = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(NOTE_COLOURS.print), roughness: 0.8 });
+  const edge = new THREE.MeshPhysicalMaterial({ color: 0xc9dcbc, roughness: 0.8 });
   for (let i = 0; i < NOTES; i++) {
     const k = i - (NOTES - 1) / 2;
     const m = new THREE.Mesh(new THREE.BoxGeometry(NOTE_W, NOTE_H, STACK / NOTES), [edge, edge, edge, edge, face, face]);
@@ -370,7 +361,6 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     // enough to clear them first, as a real thumb does.
     const only = (c) => c.finger !== 'thumb';
     let out = pose();
-    lastLift = 0;
     if (intrusion(taker, nw, only).mm > 0) {
       const lifted = (l) => { const p = pose(); p.thumb = { ...p.thumb, cmcAbd: (p.thumb.cmcAbd || 0) + 35 * l, cmcFlex: (p.thumb.cmcFlex || 0) - 15 * l }; return p; };
       let lo = 0, hi = 1;
@@ -382,7 +372,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
           if (intrusion(taker, nw, only).mm > 0) lo = mid; else hi = mid;
         }
       }
-      out = lifted(hi); lastLift = hi;
+      out = lifted(hi);
       taker.setPose(out, { surface: false });
     }
     return out;
@@ -477,7 +467,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   }
 
   return {
-    at, overlaps, handHand, debug: { intrusion, handCaps, notesFrame, lift: () => lastLift, wait: () => WAIT },
+    at, overlaps, handHand, debug: { intrusion, handCaps, notesFrame },
     duration: T.end,
     bg: { in: T.bgIn, out: T.bgOut },
     still: T.grip[1] + 0.02,
