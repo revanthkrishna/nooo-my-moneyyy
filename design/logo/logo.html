@@ -85,9 +85,9 @@ img.onload = () => {
 function drawLogo(ctx, px) {
   const path = shapePath(px);
   ctx.clearRect(0, 0, px, px);
-  // a plain gradient in the overlay's smoky slate, lighter at the top right
+  // a plain gradient in a deep slate, lighter at the top right
   const base = ctx.createLinearGradient(px, 0, 0, px);
-  base.addColorStop(0, '#6e7886'); base.addColorStop(1, '#353d49');
+  base.addColorStop(0, '#4a5360'); base.addColorStop(1, '#232a34');
   ctx.fillStyle = base; ctx.fill(path);
 
   // the picture, with a soft shadow so it sits up off the background
