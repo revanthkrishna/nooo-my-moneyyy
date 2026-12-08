@@ -24,7 +24,7 @@
   const HINT_FONT = 'nooo-my-moneyyy-mulish'; // Mulish (SIL OFL), only the letters of the hint
   const HINT_FONT_FILE = 'assets/fonts/mulish-700-drag-to-give.woff2';
   const HINT_TEXT = 'drag\nto\ngive';
-  const HINT_RISE_MS = 2200; // one showing of the hint: fade in, hold still, then drift up as it fades
+  const HINT_RISE_MS = 2250; // one showing of the hint: fade in, hold, move up, stop, fade out quickly
   const HINT_PAUSE_MS = 3000; // and the gap before the next
   const GIVE_AT = 0.35; // let go past this much of the way up and it goes the rest of the way
   const SETTLE_PER_S = 3; // how fast your hand finishes the way up, or drops back, after you let go
@@ -279,14 +279,18 @@
     const at = (k, opacity, offset, easing = 'linear') => ({ offset, opacity, easing, transform: `translateY(${(k * px).toFixed(1)}px)` });
     return {
       el: box,
-      // like "swipe up to open" on a phone's lock screen: fades in where it sits, holds still for
-      // a second, then drifts up as it fades away
+      // fades in where it sits and holds still, then moves up (still fully there), stops, and
+      // quickly fades away
       rise: () => {
         if (typeof text.animate !== 'function') { text.style.opacity = '1'; return; }
+        const ms = [400, 1000, 500, 150, 200]; // fade in, hold, move up, stop, fade out
+        const offset = (n) => ms.slice(0, n).reduce((a, b) => a + b, 0) / HINT_RISE_MS;
         text.animate([
-          at(0, 0, 0, 'ease-out'), // 0.4 s: fade in, in place
-          at(0, 1, 0.18), // 1 s: still
-          at(0, 1, 0.64, 'ease-in'), // 0.8 s: up and away, gathering pace
+          at(0, 0, 0, 'ease-out'),
+          at(0, 1, offset(1)),
+          at(0, 1, offset(2), 'ease-in-out'),
+          at(-0.8, 1, offset(3)),
+          at(-0.8, 1, offset(4), 'ease-in'),
           at(-0.8, 0, 1),
         ], { duration: HINT_RISE_MS });
       },
