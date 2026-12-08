@@ -10,7 +10,6 @@
 (function () {
   'use strict';
 
-  // The popup injects this script into tabs that were open before the extension loaded.
   // Skip if a live copy is already running here (a copy left from an older version has no runtime id).
   const prev = globalThis.__purchaseHandsContent;
   if (prev && prev.alive()) return;

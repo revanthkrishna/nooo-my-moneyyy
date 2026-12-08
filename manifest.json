@@ -10,8 +10,7 @@
     "128": "assets/icons/icon-128.png"
   },
   "permissions": [
-    "storage",
-    "scripting"
+    "storage"
   ],
   "host_permissions": [
     "<all_urls>"
@@ -43,7 +42,6 @@
     }
   ],
   "action": {
-    "default_popup": "src/popup.html",
     "default_title": "nooo... my moneyyy",
     "default_icon": {
       "16": "assets/icons/icon-16.png",

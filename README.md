@@ -2,7 +2,7 @@
 
 A Chrome extension that asks you to hand over the money when you're about to pay online: as you reach a store's checkout, once per checkout. You give it by dragging your hand up.
 
-A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind it) slides in diagonally from the top-right corner, one rounded corner pointing down and a little to the right, its top and right running just off the page. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits, and your hand peeks in at the bottom holding three notes upright at their bottom centre (thumb on the front, fingers curled behind). Their hand asks for it with a "gimme" curl of all four fingers, once as it arrives and then every 3 seconds until you give. The first time you ever see it, a "drag / to / give" hint (Mulish, the sans serif from the portfolio site) appears right of the notes after 3 seconds: it fades in, holds still for a second, moves up, stops, and quickly fades out, then does it again after a 3-second pause, until you start dragging. Once you've given, it never shows again (the popup's **Clear** brings it back).
+A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind it) slides in diagonally from the top-right corner, one rounded corner pointing down and a little to the right, its top and right running just off the page. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits, and your hand peeks in at the bottom holding three notes upright at their bottom centre (thumb on the front, fingers curled behind). Their hand asks for it with a "gimme" curl of all four fingers, once as it arrives and then every 3 seconds until you give. The first time you ever see it, a "drag / to / give" hint (Mulish, the sans serif from the portfolio site) appears right of the notes after 3 seconds: it fades in, holds still for a second, moves up, stops, and quickly fades out, then does it again after a 3-second pause, until you start dragging. Once you've given, it never shows again (see Development for bringing it back).
 
 **You give it by dragging your hand up** to theirs: any upward drag on the triangle moves it, and only along its way up (sideways and downward movement do nothing). Let go past about a third of the way and it goes the rest of the way; let go earlier and it drops back to wait. With the keyboard, Tab to it and press Enter or Space. Then their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb and draw your hand away, your fingers relaxing open as it goes; they lift away with the notes; the triangle slides back out to the corner. Only the triangle takes the pointer: the rest of the page stays clickable.
 
@@ -12,9 +12,9 @@ The hands are emoji-yellow cartoon hands built in code (`design/hand3d/cartoon.j
 
 1. Open `chrome://extensions` and turn on **Developer mode** (top right).
 2. Click **Load unpacked** and pick this folder.
-3. Pin **nooo... my moneyyy** in the toolbar, open any normal web page, and click **Play test animation** in its popup.
+3. To see the animation without a checkout, open the animation preview below and click **Play**.
 
-The popup is a testing panel. It has a test button and a list of recent detections showing which clues matched. **Clear** also forgets the checkouts in progress, so test pages play again.
+There is no popup: clicking the toolbar icon does nothing, and the extension has no settings.
 
 To try detection without buying anything, serve the test pages and open the index:
 
@@ -76,9 +76,9 @@ The extension used to play on order confirmations instead. That code is still th
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Manifest V3. Permissions: `storage`, `scripting` (the popup's test button), all sites |
+| `manifest.json` | Manifest V3. Permissions: `storage`, all sites. No popup |
 | `src/rules.js` | Pure detection rules: checkout pages, card fields, once per checkout (and the switched-off after-purchase rules), shared by the worker, the content script and the tests |
-| `src/background.js` | Service worker. Keeps each tab's checkout in progress, decides when to play, keeps history |
+| `src/background.js` | Service worker. Keeps each tab's checkout in progress and decides when to play |
 | `src/page-hook.js` | Runs in the page's own JS world. Notices the payment sheet opening (and, after-purchase only, `dataLayer` and `Shopify.checkout`) |
 | `src/content.js` | Watches for card fields, relays page-hook signals, plays the animation once the page is showing |
 | `src/animation.js` | Plays the pre-rendered frames on a canvas in a closed shadow root: arrive, beckon every few seconds, follow your drag, then the hand-off. Only the triangle takes the pointer; with reduced motion it fades and shows stills |
@@ -89,7 +89,6 @@ The extension used to play on order confirmations instead. That code is still th
 | `design/logo/` | The logo: `money-wings.png` inside the animation's triangle (same shape and tilt) on a solid deep slate. Open `logo.html` to see it at every size |
 | `assets/fonts/` | The hint's font: Mulish Bold cut down to the letters of "drag to give" (1.4 KB), with its SIL Open Font License |
 | `assets/icons/` | The extension's icons (16, 32, 48, 128 px, plus a 512 px copy). Generated by `npm run logo`, don't edit by hand |
-| `src/popup.*` | Testing panel: test button and recent detections |
 | `test/` | Node unit tests (`npm test`) and test pages |
 
 ## Development
@@ -99,6 +98,12 @@ npm test
 ```
 
 After editing, click the reload icon on the extension's card in `chrome://extensions`, then reload the page you're testing. To see the extension's decisions, open the service worker console from that card. It logs each signal, and whether it started a new checkout, with a `[purchase-hands]` prefix.
+
+Reloading the extension also forgets the checkouts in progress, so test pages play again. To see the "drag to give" hint again after you've given once, run this in the service worker console:
+
+```js
+chrome.storage.local.remove('hintLearnt')
+```
 
 ### Working on the animation
 

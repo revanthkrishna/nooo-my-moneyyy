@@ -13,26 +13,23 @@ importScripts('rules.js');
 
 const R = globalThis.PurchaseHandsRules;
 const DECIDE_DELAY_MS = 700; // wait briefly so a later signal can add the amount
-const HISTORY_LIMIT = 20;
 const SEEN_LIMIT = 500;
 const CONTENT_SIGNAL_TYPES = [
   ...(R.TRIGGERS.beforePurchase ? ['payment_field', 'payment_sheet'] : []),
   ...(R.TRIGGERS.afterPurchase ? ['analytics_purchase', 'shopify_checkout', 'confirmation_text', 'order_number'] : []),
 ];
 
+// Earlier versions kept a list of recent checkouts for a testing popup; nothing shows it any more,
+// so it's not kept, and an old copy is deleted.
+chrome.runtime.onInstalled.addListener(() => {
+  chrome.storage.local.remove('history').catch(() => {});
+});
+
 /** tabId -> { url, signals, celebrated, timer } for the page currently in that tab. */
 const tabs = new Map();
 
 function log(...args) {
   console.debug('[purchase-hands]', ...args);
-}
-
-function hostOf(url) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '');
-  } catch (e) {
-    return '';
-  }
 }
 
 function tabState(tabId) {
@@ -75,8 +72,7 @@ async function decide(tabId, s) {
   }
 
   const summary = R.summarize(s.signals);
-  const host = hostOf(s.url);
-  const stored = await chrome.storage.local.get({ seen: {}, history: [] });
+  const stored = await chrome.storage.local.get({ seen: {} });
   const keys = R.dedupeKeys(s.url, summary.orderId);
   const duplicate = keys.some((k) => stored.seen[k]);
 
@@ -90,18 +86,7 @@ async function decide(tabId, s) {
       .sort((x, y) => y[1] - x[1])
       .slice(0, SEEN_LIMIT)
   );
-  // History is only shown in the popup's testing panel.
-  const entry = {
-    host,
-    url: s.url,
-    amount: summary.amount,
-    currency: summary.currency,
-    orderId: summary.orderId,
-    signals: summary.types,
-    ts: now,
-  };
-  const history = [entry, ...stored.history].slice(0, HISTORY_LIMIT);
-  await chrome.storage.local.set({ seen, history });
+  await chrome.storage.local.set({ seen });
 
   deliver(tabId, { type: 'celebrate', amount: summary.amount, currency: summary.currency });
 }
@@ -151,9 +136,6 @@ async function checkoutSignal(tabId, url, signal) {
   await saveCheckout(tabId, state);
   log('tab', tabId, signal.type, signal.detail || '', play ? '→ new checkout, play' : '(same checkout)');
   if (!play) return;
-  const stored = await chrome.storage.local.get({ history: [] });
-  const entry = { host: hostOf(url), url, signals: [signal.type], detail: signal.detail, ts: Date.now() };
-  await chrome.storage.local.set({ history: [entry, ...stored.history].slice(0, HISTORY_LIMIT) });
   deliver(tabId, { type: 'celebrate' });
 }
 
