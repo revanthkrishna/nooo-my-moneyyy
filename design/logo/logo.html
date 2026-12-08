@@ -21,13 +21,18 @@
 // same tilt, same rounded corners), on a solid deep slate. exportIcons() gives PNG data URLs for every size (scripts/render-logo.mjs).
 const PH = window.PurchaseHandsAnimation;
 
-// the animation's shape, centred in the square with a little margin
+// the animation's shape, centred in the square and filling it edge to edge (no margin), so the logo
+// shows as big as it can wherever it's used (toolbar, extensions page, Chrome Web Store)
 const S = PH.SHAPE;
 const raw = PH.shapePoints(240, { ...S, cx: 0, cy: 0 });
 const xs = raw.map((p) => p[0]), ys = raw.map((p) => p[1]);
 const bx = (Math.min(...xs) + Math.max(...xs)) / 2, by = (Math.min(...ys) + Math.max(...ys)) / 2;
 const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
-const MARGIN = 0.035;
+const MARGIN = 0;
+// The picture was placed by hand on the storyboard with the shape drawn at a 0.035 margin; the
+// placement scales with the shape so it sits in the same place within it.
+const BOARD_MARGIN = 0.035;
+const GROW = (1 - 2 * MARGIN) / (1 - 2 * BOARD_MARGIN);
 const SHAPE_PTS = raw.map(([x, y]) => [0.5 + (x - bx) / span * (1 - 2 * MARGIN), 0.5 + (y - by) / span * (1 - 2 * MARGIN)]);
 
 function shapePath(px) {
@@ -55,7 +60,8 @@ img.onload = () => {
   // its box there (px, on a 512 px logo drawn at 64, 64), as fractions of the logo
   const BOARD = { left: 179, top: 161, width: 337.4, origin: 64, size: 512 };
   const w = BOARD.width / BOARD.size, h = w * PIC.height / PIC.width;
-  FIT = { w, cx: (BOARD.left - BOARD.origin) / BOARD.size + w / 2, cy: (BOARD.top - BOARD.origin) / BOARD.size + h / 2 };
+  const grow = (v) => 0.5 + (v - 0.5) * GROW; // about the square's centre, as the shape grows
+  FIT = { w: w * GROW, cx: grow((BOARD.left - BOARD.origin) / BOARD.size + w / 2), cy: grow((BOARD.top - BOARD.origin) / BOARD.size + h / 2) };
   render();
   document.title += ' · ready';
 };
