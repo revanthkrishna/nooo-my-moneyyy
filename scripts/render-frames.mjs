@@ -2,7 +2,7 @@
 /* Renders the 3D purchase animation (design/hand3d/anim.html) into WebP frames for the extension:
      src/anim/frames/000.webp … and src/anim/anim.json
    Needs the test server running (npm run serve) and Google Chrome installed.
-   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] [--skin yellow] [--motion fade|slide]
+   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] [--skin yellow] [--motion slide|fade]
    (skin tones: yellow (default), light, medium-light, medium, medium-dark, dark — see design/hand3d/cartoon.js) */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +19,7 @@ const DPR = arg('dpr', 2);
 const FPS = arg('fps', 24);
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SKIN = (() => { const i = process.argv.indexOf('--skin'); return i > 0 ? process.argv[i + 1] : 'yellow'; })();
-const MOTION = (() => { const i = process.argv.indexOf('--motion'); return i > 0 ? process.argv[i + 1] : 'fade'; })();
+const MOTION = (() => { const i = process.argv.indexOf('--motion'); return i > 0 ? process.argv[i + 1] : 'slide'; })();
 const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dpr=${DPR}&skin=${SKIN}&motion=${MOTION}`;
 
 const browser = await puppeteer.launch({

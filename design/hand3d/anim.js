@@ -4,11 +4,11 @@
    Notes: three banknotes standing upright, facing you.
 
    Story (≈1.6 s):
-     triangle fades in (or slides in from the corner) → their open hand comes down from the top, turned to receive, and waits →
+     triangle slides in from the corner (or fades in) → their open hand comes down from the top, turned to receive, and waits →
      your hand comes straight up holding the notes at their bottom centre (thumb on the front,
      fingers curled behind) → their hand closes on the top centre the same way, finger by finger
      with the timing tracked from the reference video (IMG_6128) → your thumb lifts and you slide
-     down and away → their hand lifts away with the notes → triangle fades (or slides) back out.
+     down and away → their hand lifts away with the notes → triangle slides (or fades) back out.
 
    Everything is a pure function of time t, so frames can be rendered in any order. */
 import * as THREE from 'three';
@@ -32,7 +32,7 @@ const ease = {
 
 // Timings in seconds.
 export const T = {
-  bgIn: [0, 0.22], // the glass triangle fades in, or slides in from the corner (src/animation.js backgroundAt)
+  bgIn: [0, 0.22], // the glass triangle slides in from the corner, or fades in (src/animation.js backgroundAt)
   takerIn: [0.05, 0.45], // their open hand comes down first and waits, turned about 45°
   giverIn: [0.22, 0.6], // your hand brings the notes up to it
   takerClose: [0.52, 0.94], // it rotates and closes on the notes together, smoothly

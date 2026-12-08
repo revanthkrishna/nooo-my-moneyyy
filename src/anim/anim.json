@@ -5,7 +5,7 @@
   "duration": 1.6,
   "stillFrame": 23,
   "bg": {
-    "motion": "fade",
+    "motion": "slide",
     "in": [
       0,
       0.22

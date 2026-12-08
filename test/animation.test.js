@@ -76,7 +76,7 @@ test('anim.json says how the triangle comes and goes', () => {
 });
 
 test('fading: invisible at both ends, fully there in between, never moving', () => {
-  const bg = { motion: 'fade', ...meta.bg };
+  const bg = { ...meta.bg, motion: 'fade' };
   const at = (t) => A.backgroundAt(t, bg, 1);
   assert.strictEqual(at(bg.in[0]).opacity, 0);
   assert.strictEqual(at((bg.in[1] + bg.out[0]) / 2).opacity, 1);

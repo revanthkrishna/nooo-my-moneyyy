@@ -44,14 +44,14 @@ const PX = Math.round(S * DPR);
 // The glass Reuleaux triangle (src/animation.js) sits in the top-right corner, past the top and right
 // edges. The extension draws the glass itself (it blurs the page behind); the frames carry only the
 // hands, clipped to the triangle (where it is as it slides, if it slides). Here (not ?bare) a flat tint
-// stands in for the glass. ?motion=fade (default) | slide: how the triangle comes and goes.
+// stands in for the glass. ?motion=slide (default) | fade: how the triangle comes and goes.
 const BARE = params.has('bare');
 const PH = window.PurchaseHandsAnimation;
 // where the hand-off sits in the overlay (the triangle's centre is close by, see PH.SHAPE)
 const HANDOFF = { x: 0.6, y: 0.4 };
 const OUTLINE = PH.shapePoints();
 const SLIDE_DIST = PH.slideDistance(OUTLINE);
-const MOTION = params.get('motion') === 'slide' ? 'slide' : 'fade';
+const MOTION = params.get('motion') === 'fade' ? 'fade' : 'slide';
 
 const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);
