@@ -5,7 +5,8 @@
    by dragging your hand up to theirs (any upward drag on the triangle, or Enter / Space when it has
    focus); then the hand-off plays and it all slides away. It keeps asking until you give.
    The first time (until you have given once), a "drag to give" hint shows right of the notes after
-   the first few seconds, bouncing each time their hand asks.
+   the first few seconds: it fades in low, drifts gently up and fades out, then again after a pause,
+   until you start dragging.
 
    The animation is pre-rendered from the 3D scene in design/hand3d/ (see scripts/render-frames.mjs)
    into WebP frames under src/anim/. Here we only fetch those frames and draw them onto a canvas
@@ -23,6 +24,8 @@
   const HINT_FONT = 'nooo-my-moneyyy-mulish'; // Mulish (SIL OFL), only the letters of the hint
   const HINT_FONT_FILE = 'assets/fonts/mulish-700-drag-to-give.woff2';
   const HINT_TEXT = 'drag\nto\ngive';
+  const HINT_RISE_MS = 2200; // one showing of the hint: fade in, drift up, fade out
+  const HINT_PAUSE_MS = 3000; // and the gap before the next
   const GIVE_AT = 0.35; // let go past this much of the way up and it goes the rest of the way
   const SETTLE_PER_S = 3; // how fast your hand finishes the way up, or drops back, after you let go
   const KEEP_DECODED = 16; // decoded frames kept at once (each is a 640 px bitmap)
@@ -258,12 +261,12 @@
 
   /* "drag / to / give", left aligned, just right of the notes in your hand while it peeks in,
      vertically centred on them. notes: their box as fractions of the overlay (anim.json drag.notes).
-     The outer box places it; the inner one bounces. */
+     The outer box places it; the inner one rises and fades. */
   function makeHint(doc, size, notes) {
     const box = doc.createElement('div');
     const px = Math.round(size * 0.052);
     box.style.cssText =
-      'position: absolute; pointer-events: none; opacity: 0; transition: opacity 300ms ease-out;' +
+      'position: absolute; pointer-events: none; transition: opacity 200ms ease-out;' +
       `left: ${((notes.right + 0.035) * size).toFixed(1)}px; top: ${(((notes.top + notes.bottom) / 2) * size).toFixed(1)}px;` +
       'transform: translateY(-50%);';
     const text = doc.createElement('div');
@@ -271,17 +274,18 @@
     text.style.cssText =
       `white-space: pre; text-align: left; text-transform: lowercase; color: #fff;` +
       `font: 700 ${px}px/1.08 '${HINT_FONT}', system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: 0.01em;` +
-      'text-shadow: 0 1px 2px rgba(20, 24, 32, 0.45); will-change: transform;';
+      'text-shadow: 0 1px 2px rgba(20, 24, 32, 0.45); opacity: 0; will-change: transform, opacity;';
     box.appendChild(text);
+    const at = (k, opacity, offset) => ({ offset, opacity, transform: `translateY(${(k * px).toFixed(1)}px)` });
     return {
       el: box,
-      show: () => { box.style.opacity = '1'; },
-      hide: () => { box.style.opacity = '0'; },
-      bounce: () => {
-        if (typeof text.animate !== 'function') return;
-        const up = (k) => ({ transform: `translateY(${(-k * px).toFixed(1)}px)` });
-        text.animate([up(0), up(0.45), up(0), up(0.12), up(0)], { duration: 650, easing: 'ease-in-out' });
+      // fades in a little low, drifts up at an even, gentle pace, and fades out a little high
+      rise: () => {
+        if (typeof text.animate !== 'function') { text.style.opacity = '1'; return; }
+        text.animate([at(0.6, 0, 0), at(0.25, 1, 0.25), at(-0.25, 1, 0.7), at(-0.6, 0, 1)], { duration: HINT_RISE_MS, easing: 'linear' });
       },
+      still: () => { text.style.opacity = '1'; }, // reduced motion: just there
+      stop: () => { box.style.opacity = '0'; },
     };
   }
 
@@ -365,10 +369,9 @@
     let p = 0; // how far up your hand is
     let settleTo = 0;
     let nextAsk = 0; // when their hand asks again
-    let hintAt = Infinity; // when the hint shows (if it's wanted)
-    let hintShown = false;
-    const showHint = () => { if (hint && !hintShown) { hintShown = true; hint.show(); } };
-    const hideHint = () => { if (hint && hintShown) { hintShown = false; hint.hide(); } };
+    let hintAt = Infinity; // when the hint next shows (if it's wanted)
+    let hintOver = !hint; // once you start dragging (or give), it's done
+    const endHint = () => { if (!hintOver) { hintOver = true; hint.stop(); } };
     let grab = null; // { id, startY } while dragging
 
     const setPhase = (name, now) => { phase = name; since = now; };
@@ -383,7 +386,7 @@
     const toGive = (now) => {
       given = true;
       learnHint();
-      hideHint();
+      endHint();
       setPhase('give', now);
       hit.style.pointerEvents = 'none';
       hit.style.cursor = '';
@@ -405,7 +408,7 @@
       // time in the current phase (read afresh: a phase can change part-way through a tick)
       const ms = () => now - since;
       if (phase === 'arrive') {
-        // the hint comes a few seconds after their hand first asks, with its second ask
+        // the hint first comes a few seconds after their hand first asks
         if (reduced) { toWait(now); nextAsk = Infinity; hintAt = now + meta.ask.every * 1000; }
         else {
           const i = frameAt(ms(), P.arrive, meta.fps);
@@ -413,11 +416,13 @@
           else { show(i, P.arrive.t0 + (i - P.arrive.start) / meta.fps); prefetch(i + 1, 4, P.arrive); }
         }
       }
-      if ((phase === 'wait' || phase === 'beckon') && now >= hintAt) showHint();
+      if (!hintOver && (phase === 'wait' || phase === 'beckon') && now >= hintAt) {
+        if (reduced) { hint.still(); hintAt = Infinity; }
+        else { hint.rise(); hintAt = now + HINT_RISE_MS + HINT_PAUSE_MS; }
+      }
       if (phase === 'wait' && now >= nextAsk) {
         setPhase('beckon', now);
         nextAsk = now + meta.ask.every * 1000;
-        if (hintShown) hint.bounce(); // the hint bounces as their hand asks
       }
       if (phase === 'beckon') {
         const i = frameAt(ms(), P.beckon, meta.fps);
@@ -431,7 +436,7 @@
         show(dragFrame(p, P.drag), meta.waitBg);
         if (p === settleTo) {
           if (p >= 1) toGive(now);
-          else { toWait(now); nextAsk = now + meta.ask.every * 1000; hintAt = Math.max(hintAt, nextAsk); }
+          else { toWait(now); nextAsk = now + meta.ask.every * 1000; }
         }
       }
       if (phase === 'give' && !reduced) {
@@ -450,7 +455,7 @@
       grab = { id: e.pointerId, startY: e.clientY + p * span };
       try { hit.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
       hit.style.cursor = 'grabbing';
-      hideHint(); // it comes back with their next ask if you let go early
+      endHint(); // you've found out how: no more hint (even if you let go early)
       setPhase('drag', root.performance.now());
       show(dragFrame(p, P.drag), meta.waitBg);
       prefetch(P.drag.start, P.drag.count, P.drag);
