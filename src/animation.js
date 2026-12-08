@@ -36,9 +36,11 @@
 
   /* The glass background: a Reuleaux triangle (constant width, each side an arc centred on the
      opposite corner) with softly rounded corners, in overlay units (0..1 across the square).
-     One corner points down into the page; its top side runs past the top edge and its right corner
-     past the right edge, so it sits flush in the top-right corner of the page. */
-  const SHAPE = { cx: 0.62, cy: 0.36, width: 1.0, round: 0.05, dir: 90 };
+     One corner points down into the page, turned 14° towards the right (dir: the direction it
+     points, in degrees clockwise from the right); the side across the top runs just past the top
+     edge and the right corner just past the right edge, so it sits flush in the page's corner.
+     Shape, size and angle as set by hand on the storyboard ("Glass triangle · shape and angle"). */
+  const SHAPE = { cx: 0.614, cy: 0.346, width: 0.855, round: 0.043, dir: 76 };
 
   /** Outline points of the rounded triangle: for each outward normal direction, the boundary point
       that faces it (a corner's rounding, or a point on the arc opposite a corner). */
@@ -97,7 +99,7 @@
 
   let active = null;
 
-  /* Glass, after the glassmorphism skill (github.com/pedronauck/skills): a smoked, slightly
+  /* Glass, after the glassmorphism skill (github.com/pedronauck/skills): a smoked, mostly opaque but still
      translucent tint that blurs and saturates the page behind it, a soft sheen from the top right,
      and a thin light rim brighter towards the top right. Nothing above the glass may set filter,
      opacity < 1, mask or clip-path, or the blur would only see the overlay itself. All styling goes
@@ -111,7 +113,7 @@
       'clip-path: polygon(' + pts.map(([x, y]) => (x * 100).toFixed(2) + '% ' + (y * 100).toFixed(2) + '%').join(', ') + ');' +
       'background:' +
       ' radial-gradient(90% 70% at 88% 8%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 60%),' +
-      ' linear-gradient(225deg, rgba(104, 114, 128, 0.46), rgba(52, 60, 72, 0.62));' +
+      ' linear-gradient(225deg, rgba(104, 114, 128, 0.68), rgba(52, 60, 72, 0.8));' +
       '-webkit-backdrop-filter: blur(16px) saturate(1.6) brightness(1.02);' +
       'backdrop-filter: blur(16px) saturate(1.6) brightness(1.02);';
 
