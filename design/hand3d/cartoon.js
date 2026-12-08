@@ -1,8 +1,10 @@
 /* A chunky cartoon hand, built in code (no model file), with joints that move like a real hand's.
 
-   Look: soft clay — rounded finger segments that blend smoothly into a rounded palm, one plain
-   sleeve. The surface is one smooth shape (a signed-distance field) turned into a mesh
-   with marching cubes whenever the pose changes.
+   Look: the 3D emoji hands — smooth, even finger tubes (no bulges at the joints) that blend into a
+   rounded palm, one plain sleeve; soft light, warm orange in the creases and towards the edges.
+   The surface is one shape (a signed-distance field) turned into a mesh with marching cubes
+   whenever the pose changes; the creases' shading (ambient occlusion) is worked out from the same
+   field and stored in the mesh's vertex colours.
 
    Joints (right hand; back of the hand faces +Z, fingers point +Y, thumb on the −X side):
      fingers — knuckle (MCP): bends forward −25…90°, spreads ±18°
@@ -12,6 +14,7 @@
    A pose can only say how far each joint bends, so twisted or backwards fingers can't happen. */
 import * as THREE from 'three';
 import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const deg = THREE.MathUtils.degToRad;
 export const FINGERS = ['index', 'middle', 'ring', 'pinky'];
@@ -37,16 +40,17 @@ const THUMB_DEF = { base: new THREE.Vector3(-0.027, 0.024, -0.005), len: [0.036,
 
 // Skin tones to choose from (emoji-style range, light → dark). The animation takes one by name.
 export const SKIN_TONES = {
-  // light, medium and dark matched to the reference emoji hands as rendered (base colours tuned so the
-  // lit hand averages to the reference); the two in-between tones mixed
-  light: 0xffd1a3,
-  'medium-light': 0xcaa07c,
-  medium: 0x966f57,
-  'medium-dark': 0x684e40,
-  dark: 0x3b2d29,
+  // the default emoji yellow, then light → dark; base colours tuned so the lit hand, as rendered,
+  // matches the reference emoji
+  yellow: 0xffd02a,
+  light: 0xe3dcca,
+  'medium-light': 0xc9b399,
+  medium: 0x9f7a63,
+  'medium-dark': 0x6c5043,
+  dark: 0x3d2d2a,
 };
-export const DEFAULT_SKIN = 'medium-light';
-export const SLEEVE = 0x0074b4, CUFF = 0xffffff; // sleeve blue matched to the reference as rendered
+export const DEFAULT_SKIN = 'yellow';
+export const SLEEVE = 0x0080c8, CUFF = 0xffffff; // sleeve blue matched to the reference as rendered
 const skinColor = (s) => (typeof s === 'string' ? SKIN_TONES[s] ?? SKIN_TONES[DEFAULT_SKIN] : s);
 
 // Signed distances.
@@ -62,7 +66,7 @@ function smin(a, b, k) {
 }
 
 export class CartoonHand {
-  constructor({ sleeve = SLEEVE, cuff = CUFF, skin = DEFAULT_SKIN, resolution = 84 } = {}) {
+  constructor({ sleeve = SLEEVE, cuff = CUFF, skin = DEFAULT_SKIN, resolution = 128 } = {}) {
     this.holder = new THREE.Group(); // place/turn the whole hand with this
     this.root = new THREE.Group(); // hand space: wrist at the origin
     this.holder.add(this.root);
@@ -99,9 +103,9 @@ export class CartoonHand {
     }
 
     // Surface.
-    this.material = new THREE.MeshPhysicalMaterial({ color: skinColor(skin), roughness: 0.5, sheen: 0.3, sheenRoughness: 0.45, sheenColor: 0xffd2b8, clearcoat: 0.12, clearcoatRoughness: 0.5 });
+    this.material = skinMaterial(skinColor(skin));
     this.box = 0.24; // edge of the cube the surface lives in (hand space, centred below)
-    this.mc = new MarchingCubes(resolution, this.material, false, false, 90000);
+    this.mc = new MarchingCubes(resolution, this.material, false, true, Math.round(90000 * (resolution / 84) ** 2));
     this.mc.isolation = 0;
     this.mc.scale.setScalar(this.box / 2);
     this.mc.position.set(-0.005, 0.075, -0.01);
@@ -231,9 +235,16 @@ export class CartoonHand {
   _palm(p) {
     const y = Math.min(PALM.len, Math.max(0, p.y));
     const hw = (PALM.wWrist + (PALM.w - PALM.wWrist) * Math.min(1, y / (PALM.len * 0.55))) / 2;
-    const q = new THREE.Vector3(Math.abs(p.x) - hw + PALM.round, Math.abs(p.y - PALM.len / 2) - PALM.len / 2 + PALM.round, Math.abs(p.z) - PALM.thick / 2 + PALM.round * 0.9);
+    // the top edge follows the knuckles' arch (lower at the little finger, a bit lower at the index),
+    // so there is no shelf above the outer knuckles
+    const ux = Math.min(1, (p.x / hw) ** 2);
+    const top = PALM.len - (p.x > 0 ? 0.012 : 0.006) * ux;
+    const q = new THREE.Vector3(Math.abs(p.x) - hw + PALM.round, Math.abs(p.y - top / 2) - top / 2 + PALM.round, Math.abs(p.z) - PALM.thick / 2 + PALM.round * 0.9);
     const outside = new THREE.Vector3(Math.max(q.x, 0), Math.max(q.y, 0), Math.max(q.z, 0)).length();
     let d = outside + Math.min(Math.max(q.x, q.y, q.z), 0) - PALM.round;
+    // the palm and the back of the hand dome a little (not flat slabs), so light rolls across them
+    const u = p.x / hw, v = (p.y - PALM.len * 0.45) / (PALM.len * 0.6);
+    d -= 0.005 * Math.max(0, 1 - u * u) * Math.max(0, 1 - v * v);
     // thenar pad
     const c = new THREE.Vector3(-0.022, 0.03, -0.008);
     const e = p.clone().sub(c).multiply(new THREE.Vector3(1 / 0.022, 1 / 0.032, 1 / 0.017));
@@ -273,9 +284,10 @@ export class CartoonHand {
           let d = palmBox.distanceToPoint(p) > 0.01 ? 1 : this._palm(p);
           for (let i = 0; i < chains.length; i++) {
             if (bounds[i].distanceToPoint(p) > 0.012) continue;
-            // the finger itself: segments blended a touch at the joints
+            // the finger itself: a plain union of its segments — one even tube when straight, a round
+            // knuckle outside and a clean crease inside when bent (blending them swells the joints)
             let df = Infinity;
-            for (const c of chains[i]) df = smin(df === Infinity ? 1 : df, sdCapsule(p, c.a, c.b, c.ra, c.rb), 0.004);
+            for (const c of chains[i]) df = Math.min(df, sdCapsule(p, c.a, c.b, c.ra, c.rb));
             // blended into the palm only near its knuckle, so neighbouring fingers stay apart
             const f = i < 4 ? FINGERS[i] : 'thumb';
             const near = Math.max(0, 1 - p.distanceTo(knuckles[f]) / (f === 'thumb' ? 0.04 : 0.018));
@@ -285,31 +297,130 @@ export class CartoonHand {
         }
       }
     }
+    this._occlusion();
     mc.update();
+  }
+
+  /* Ambient occlusion from the distance field, into the vertex colours: for each grid point at the
+     surface, step out along the normal; where other parts of the hand come closer than the step
+     (between fingers, in the fist, where the thumb meets the palm) the surface gets darker and warmer. */
+  _occlusion() {
+    const mc = this.mc, n = mc.size, n2 = n * n, F = mc.field;
+    const h = this.box / n; // grid spacing (m)
+    const D = (i) => -F[i] / 400; // distance (m)
+    const sample = (gx, gy, gz) => { // trilinear, in grid units; outside the grid: far away
+      if (gx < 0 || gy < 0 || gz < 0 || gx >= n - 1 || gy >= n - 1 || gz >= n - 1) return 1;
+      const x0 = gx | 0, y0 = gy | 0, z0 = gz | 0, fx = gx - x0, fy = gy - y0, fz = gz - z0;
+      const i = x0 + y0 * n + z0 * n2;
+      const l = (a, b, t) => a + (b - a) * t;
+      return l(l(l(D(i), D(i + 1), fx), l(D(i + n), D(i + n + 1), fx), fy),
+        l(l(D(i + n2), D(i + n2 + 1), fx), l(D(i + n2 + n), D(i + n2 + n + 1), fx), fy), fz);
+    };
+    const STEPS = [0.003, 0.006, 0.010, 0.015, 0.021]; // m out along the normal
+    const W = [1, 0.85, 0.7, 0.55, 0.4];
+    const norm = STEPS.reduce((s, d, k) => s + d * W[k], 0);
+    const pal = mc.palette;
+    const [cr, cg, cb] = CREASE;
+    for (let z = 1; z < n - 1; z++) for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
+      const i = x + y * n + z * n2;
+      const d = D(i);
+      if (Math.abs(d) > 2 * h) { pal[i * 3] = pal[i * 3 + 1] = pal[i * 3 + 2] = 1; continue; }
+      let nx = D(i + 1) - D(i - 1), ny = D(i + n) - D(i - n), nz = D(i + n2) - D(i - n2);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      nx /= len; ny /= len; nz /= len;
+      let occ = 0;
+      for (let k = 0; k < STEPS.length; k++) {
+        const t = STEPS[k] - d; // from the surface point below this grid point
+        const got = sample(x + (nx * t) / h, y + (ny * t) / h, z + (nz * t) / h);
+        occ += W[k] * Math.max(0, STEPS[k] - got);
+      }
+      const ao = Math.max(0, 1 - 1.3 * (occ / norm)); // 1 open … 0 shut in
+      const a = ao * ao * (3 - 2 * ao);
+      pal[i * 3] = cr + (1 - cr) * a;
+      pal[i * 3 + 1] = cg + (1 - cg) * a;
+      pal[i * 3 + 2] = cb + (1 - cb) * a;
+    }
   }
 }
 
-// Soft studio lighting with shadows, for a scene that shows these hands.
-export function addLights(scene, { shadowBox = 0.25, target = new THREE.Vector3() } = {}) {
-  const hemi = new THREE.HemisphereLight(0xfff4ea, 0xd9a988, 0.85);
+// Colour of the deepest creases, as a multiplier of the skin colour (linear): a warm red-orange.
+const CREASE = [0.9, 0.55, 0.3];
+// …and of the edges turning away from the viewer, as in the references: the yellow deepens to orange.
+const EDGE = new THREE.Color(0.95, 0.56, 0.22);
+// …and of the parts in shade: they stay a saturated orange rather than going grey-brown.
+const SHADE = new THREE.Color(1.08, 0.86, 0.62);
+
+/* Skin: soft and satin, no glossy coat. The colour deepens and warms at the edges that turn away
+   from the viewer (a little like light through skin), and in the creases (vertex colours). */
+function skinMaterial(color) {
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.6, specularIntensity: 0.3, vertexColors: true });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.edgeTint = { value: EDGE };
+    sh.uniforms.shadeTint = { value: SHADE };
+    sh.fragmentShader = 'uniform vec3 edgeTint;\nuniform vec3 shadeTint;\n' + sh.fragmentShader
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        float facing = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0);
+        float edge = pow(1.0 - facing, 1.3);
+        diffuseColor.rgb *= mix(vec3(1.0), edgeTint, edge);
+      }`)
+      .replace('#include <opaque_fragment>', `{
+        // how much light reaches this point, relative to the skin colour: in shade, warm the colour
+        const vec3 L = vec3(0.2126, 0.7152, 0.0722);
+        float lit = dot(outgoingLight, L) / max(dot(diffuseColor.rgb, L), 1e-3);
+        outgoingLight *= mix(vec3(1.0), shadeTint, 1.0 - smoothstep(0.15, 0.95, lit));
+      }
+      #include <opaque_fragment>`);
+  };
+  return m;
+}
+
+/* Renderer settings for these hands: no filmic tone curve — it greys the yellow (ACES turns it
+   brownish); as in the references, the red runs up to full in the light while the green keeps
+   rising, so lit skin goes a brighter, purer yellow. Soft shadows. */
+export function setupRenderer(gl) {
+  gl.shadowMap.enabled = true;
+  gl.shadowMap.type = THREE.VSMShadowMap;
+  gl.toneMapping = THREE.LinearToneMapping;
+  gl.toneMappingExposure = 0.88;
+  gl.outputColorSpace = THREE.SRGBColorSpace;
+  return gl;
+}
+
+/* Soft studio lighting with shadows, for a scene that shows these hands. With the renderer it also
+   lights the scene with a soft room (image-based light) so the shading wraps smoothly. */
+export function addLights(scene, { shadowBox = 0.25, target = new THREE.Vector3(), renderer = null } = {}) {
+  if (renderer) {
+    const pm = new THREE.PMREMGenerator(renderer);
+    scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environmentIntensity = 0.2;
+    pm.dispose();
+  }
+  // sky light from above, a warm bounce from below (the undersides go orange, as in the references)
+  const hemi = new THREE.HemisphereLight(0xfff4e0, 0xff9a40, renderer ? 0.75 : 0.85);
   scene.add(hemi);
-  const key = new THREE.DirectionalLight(0xfff8f0, 3.0);
+  const key = new THREE.DirectionalLight(0xfff6e0, renderer ? 3.0 : 3.0);
   key.position.copy(target).add(new THREE.Vector3(-0.35, 0.6, 0.55));
   key.target.position.copy(target);
   key.castShadow = true;
   key.shadow.mapSize.set(2048, 2048);
-  key.shadow.radius = 14;
-  key.shadow.blurSamples = 25;
+  key.shadow.radius = 18;
+  key.shadow.blurSamples = 32;
   key.shadow.bias = -0.0004;
   key.shadow.normalBias = 0.002;
   const c = key.shadow.camera;
   c.left = -shadowBox; c.right = shadowBox; c.top = shadowBox; c.bottom = -shadowBox; c.near = 0.05; c.far = 2;
   scene.add(key, key.target);
-  const rim = new THREE.DirectionalLight(0xfff0e6, 0.9);
+  const rim = new THREE.DirectionalLight(0xfff0e0, renderer ? 0.6 : 0.9);
   rim.position.copy(target).add(new THREE.Vector3(0.5, 0.3, -0.6));
   scene.add(rim);
-  const fill = new THREE.DirectionalLight(0xffe6d8, 0.5);
+  const fill = new THREE.DirectionalLight(0xffe2c8, renderer ? 0.35 : 0.5);
   fill.position.copy(target).add(new THREE.Vector3(0.6, -0.2, 0.4));
   scene.add(fill);
-  return { hemi, key, rim, fill };
+  // warm light bounced up from below, so undersides stay orange rather than brown
+  const bounce = new THREE.DirectionalLight(0xffa850, renderer ? 0.7 : 0);
+  bounce.position.copy(target).add(new THREE.Vector3(0.1, -0.6, 0.3));
+  bounce.target.position.copy(target);
+  scene.add(bounce, bounce.target);
+  return { hemi, key, rim, fill, bounce };
 }

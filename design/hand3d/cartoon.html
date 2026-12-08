@@ -21,17 +21,13 @@
 <div id="grid"></div>
 <script type="module">
 import * as THREE from 'three';
-import { CartoonHand, addLights, SKIN_TONES } from './cartoon.js';
+import { CartoonHand, addLights, setupRenderer, SKIN_TONES, DEFAULT_SKIN } from './cartoon.js';
 
 const PX = 680;
 const gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);
 gl.setSize(PX, PX);
-gl.shadowMap.enabled = true;
-gl.shadowMap.type = THREE.VSMShadowMap;
-gl.toneMapping = THREE.ACESFilmicToneMapping;
-gl.toneMappingExposure = 1.0;
-gl.outputColorSpace = THREE.SRGBColorSpace;
+setupRenderer(gl);
 
 // Poses, in degrees, within the joint limits (see cartoon.js).
 const POSES = {
@@ -62,7 +58,7 @@ const grid = document.getElementById('grid');
 for (const [name, pose] of Object.entries(POSES)) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xd9f2e6);
-  addLights(scene, { shadowBox: 0.2, target: new THREE.Vector3(0, 0.06, 0) });
+  addLights(scene, { shadowBox: 0.2, target: new THREE.Vector3(0, 0.06, 0), renderer: gl });
   const catcher = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShadowMaterial({ opacity: 0.18 }));
   catcher.position.z = -0.09;
   catcher.receiveShadow = true;
@@ -129,7 +125,7 @@ for (const [name, pose] of Object.entries(POSES)) {
 for (const tone of Object.keys(SKIN_TONES)) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0xd9f2e6);
-  addLights(scene, { shadowBox: 0.2, target: new THREE.Vector3(0, 0.06, 0) });
+  addLights(scene, { shadowBox: 0.2, target: new THREE.Vector3(0, 0.06, 0), renderer: gl });
   hand.setSkin(tone);
   scene.add(hand.holder);
   hand.setPose(POSES['Waiting, palm up']);
@@ -144,7 +140,7 @@ for (const tone of Object.keys(SKIN_TONES)) {
   cap.textContent = 'Skin: ' + tone; fig.append(c, cap); grid.append(fig);
   scene.remove(hand.holder);
 }
-hand.setSkin('medium-light');
+hand.setSkin(DEFAULT_SKIN);
 window.HAND = hand;
 document.title += ' · ready';
 </script>

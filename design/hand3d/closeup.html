@@ -1,0 +1,89 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Cartoon hand · close-ups</title>
+<style>
+  body { margin: 0; padding: 12px; background: #fff; font: 13px/1.4 -apple-system, system-ui, sans-serif; color: #444; }
+  #grid { display: grid; grid-template-columns: repeat(3, 440px); gap: 10px; }
+  figure { margin: 0; }
+  figcaption { padding: 4px 2px; }
+  canvas { display: block; width: 440px; height: 440px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "../../node_modules/three/build/three.module.js",
+  "three/addons/": "../../node_modules/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="grid"></div>
+<script type="module">
+// Big renders of the hand on white, posed like the reference emoji (raised hand, fist, thumbs up),
+// to judge the finger joints, the shading and the colour up close. ?skin=… picks a tone.
+import * as THREE from 'three';
+import { CartoonHand, addLights, setupRenderer } from './cartoon.js';
+
+const params = new URLSearchParams(location.search);
+const PX = 880;
+const gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+gl.setPixelRatio(1);
+gl.setSize(PX, PX);
+setupRenderer(gl);
+
+const SHOTS = [
+  { name: 'Raised hand (palm)', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { cmcAbd: 40 } }, rot: [0.05, Math.PI + 0.1, 0], pos: [0, -0.085, 0] },
+  { name: 'Raised hand (back)', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { cmcAbd: 40 } }, rot: [0.05, 0.15, 0], pos: [0, -0.085, 0] },
+  { name: 'Fist (front)', pose: { index: { mcp: 88, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 }, thumb: { cmcFlex: 45, cmcAbd: 5, mcp: 35, ip: 35 } }, rot: [Math.PI / 2 - 0.35, 0, 0], pos: [0, 0.01, -0.05] },
+  { name: 'Fist (side)', pose: { index: { mcp: 88, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 }, thumb: { cmcFlex: 45, cmcAbd: 5, mcp: 35, ip: 35 } }, rot: [-0.2, -1.3, 0.1], pos: [0, -0.06, 0] },
+  { name: 'Half curl', pose: { index: { mcp: 40, pip: 50 }, middle: { mcp: 45, pip: 55 }, ring: { mcp: 50, pip: 60 }, pinky: { mcp: 55, pip: 65 }, thumb: { cmcAbd: 25, mcp: 15, ip: 20 } }, rot: [-0.3, -0.9, 0.1], pos: [0, -0.07, 0] },
+  { name: 'Waiting, palm up', pose: { index: { mcp: 10, pip: 12, spread: 2 }, middle: { mcp: 12, pip: 14 }, ring: { mcp: 14, pip: 16, spread: -2 }, pinky: { mcp: 16, pip: 18, spread: -5 }, thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 } }, rot: [-0.35, Math.PI * 1.08, 0.25], pos: [0, -0.075, 0] },
+];
+
+const hand = new CartoonHand({ skin: params.get('skin') || undefined });
+const grid = document.getElementById('grid');
+let t = 0;
+// ?shot=i,j shows only those shots, full size
+const ONLY = params.get('shot')?.split(',').map(Number);
+if (ONLY) document.head.insertAdjacentHTML('beforeend', `<style>#grid { grid-template-columns: repeat(${ONLY.length}, ${PX}px); } canvas { width: ${PX}px; height: ${PX}px; }</style>`);
+for (const s of SHOTS.filter((_, i) => !ONLY || ONLY.includes(i))) {
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xffffff);
+  addLights(scene, { shadowBox: 0.2, target: new THREE.Vector3(0, 0, 0), renderer: gl });
+  scene.add(hand.holder);
+  const t0 = performance.now();
+  hand.setPose(s.pose);
+  t += performance.now() - t0;
+  hand.holder.rotation.set(...s.rot);
+  hand.holder.position.set(...s.pos);
+  const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 5);
+  cam.position.set(0, 0, 0.5); cam.lookAt(0, 0, 0);
+  gl.render(scene, cam);
+  const c = document.createElement('canvas'); c.width = c.height = PX;
+  c.getContext('2d').drawImage(gl.domElement, 0, 0);
+  const fig = document.createElement('figure'); const cap = document.createElement('figcaption');
+  cap.textContent = s.name; fig.append(c, cap); grid.append(fig);
+  scene.remove(hand.holder);
+}
+// ?measure: average colour of the skin in the first shot (not white, not the blue sleeve), and its shadow end
+{
+  const c = grid.querySelector('canvas'), d = c.getContext('2d').getImageData(0, 0, PX, PX).data;
+  const px = [];
+  for (let k = 0; k < d.length; k += 4) {
+    const [r, g, b] = [d[k], d[k + 1], d[k + 2]];
+    if (r > 245 && g > 245 && b > 245) continue;
+    if (b > r) continue;
+    px.push([r, g, b, 0.299 * r + 0.587 * g + 0.114 * b]);
+  }
+  px.sort((a, b) => a[3] - b[3]);
+  const hex = (v) => '#' + v.slice(0, 3).map((x) => Math.round(x).toString(16).padStart(2, '0')).join('');
+  const avg = [0, 1, 2].map((j) => px.reduce((s, v) => s + v[j], 0) / px.length);
+  window.MEASURE = { avg: hex(avg), dark5: hex(px[Math.floor(px.length * 0.05)]), median: hex(px[Math.floor(px.length * 0.5)]), light95: hex(px[Math.floor(px.length * 0.95)]) };
+  console.log('measure', JSON.stringify(window.MEASURE));
+}
+console.log('surface rebuild ms/pose', (t / SHOTS.length).toFixed(0));
+document.title += ' · ready';
+</script>
+</body>
+</html>
