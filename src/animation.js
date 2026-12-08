@@ -40,7 +40,7 @@
      points, in degrees clockwise from the right); the side across the top runs just past the top
      edge and the right corner just past the right edge, so it sits flush in the page's corner.
      Shape, size and angle as set by hand on the storyboard ("Glass triangle · shape and angle"). */
-  const SHAPE = { cx: 0.614, cy: 0.346, width: 0.855, round: 0.043, dir: 76 };
+  const SHAPE = { cx: 0.614, cy: 0.346, width: 0.983, round: 0.049, dir: 76 }; // 15% up from the storyboard's size
 
   /** Outline points of the rounded triangle: for each outward normal direction, the boundary point
       that faces it (a corner's rounding, or a point on the arc opposite a corner). */
@@ -78,6 +78,24 @@
       ? Math.pow(1 - seg(slide.in[0], slide.in[1]), 4) // 1 = off the page, 0 = in place
       : Math.pow(seg(slide.out[0], slide.out[1]), 3);
     return [away * dist, -away * dist];
+  }
+
+  /** The triangle's opacity at `t` seconds when it fades in and out in place (smoothly, both ways).
+      bg = { in: [t0, t1], out: [t0, t1] }. */
+  function fadeAt(t, bg) {
+    const seg = (a, b) => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : t >= b ? 1 : 0);
+    const smooth = (u) => u * u * (3 - 2 * u);
+    return t < bg.out[0] ? smooth(seg(bg.in[0], bg.in[1])) : 1 - smooth(seg(bg.out[0], bg.out[1]));
+  }
+
+  /** Where the triangle is and how visible at `t`: bg.motion 'fade' (in place, fading) or 'slide'
+      (diagonally from the corner). Returns { dx, dy, opacity }, offsets in overlay units. */
+  function backgroundAt(t, bg, dist) {
+    if (bg.motion === 'slide') {
+      const [dx, dy] = slideAt(t, bg, dist);
+      return { dx, dy, opacity: 1 };
+    }
+    return { dx: 0, dy: 0, opacity: fadeAt(t, bg) };
   }
 
   const frameName = (i) => 'frames/' + String(i).padStart(3, '0') + '.webp';
@@ -143,11 +161,14 @@
     rim.append(defs, path);
 
     const dist = slideDistance(pts);
-    const place = (t, slide) => {
-      const [dx, dy] = slideAt(t, slide, dist);
+    const place = (t, bg) => {
+      const { dx, dy, opacity } = backgroundAt(t, bg, dist);
       const tf = 'translate(' + (dx * size).toFixed(2) + 'px, ' + (dy * size).toFixed(2) + 'px)';
-      glass.style.transform = tf;
-      rim.style.transform = tf;
+      // opacity on the glass itself (never on a parent of it, which would stop the blur)
+      for (const el of [glass, rim]) {
+        el.style.transform = tf;
+        el.style.opacity = opacity.toFixed(3);
+      }
     };
     return { glass, rim, place };
   }
@@ -189,8 +210,8 @@
     const { meta, blobs } = data;
     const size = overlaySize(root.innerWidth);
     const { host, canvas, ctx, glass, rim, place } = makeOverlay(doc, size, meta.size);
-    const slide = meta.slide || { in: [0, 0], out: [meta.duration, meta.duration] };
-    place(0, slide);
+    const bg = meta.bg || (meta.slide ? { motion: 'slide', ...meta.slide } : { motion: 'fade', in: [0, 0], out: [meta.duration, meta.duration] });
+    place(0, bg);
 
     let stopped = false;
     let resolveDone;
@@ -215,7 +236,7 @@
     const draw = async (i) => {
       const bmp = await get(i);
       if (stopped || !bmp) return;
-      place(i / meta.fps, slide); // the glass moves with the hands drawn in the frame
+      place(i / meta.fps, bg); // the glass moves and fades in step with the hands drawn in the frame
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     };
@@ -234,6 +255,7 @@
       });
       layers.forEach((el) => { el.style.opacity = '0'; });
       await draw(meta.stillFrame);
+      layers.forEach((el) => { el.style.opacity = '0'; }); // drawing placed the glass at full opacity
       root.requestAnimationFrame(() => fade('1', 250, 'ease-out'));
       setTimeout(() => fade('0', 350, 'ease-in'), 1350);
       setTimeout(stop, 1750);
@@ -266,6 +288,6 @@
     return done;
   }
 
-  root.PurchaseHandsAnimation = { play, frameAt, overlaySize, SHAPE, shapePoints, slideDistance, slideAt };
+  root.PurchaseHandsAnimation = { play, frameAt, overlaySize, SHAPE, shapePoints, slideDistance, slideAt, fadeAt, backgroundAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PurchaseHandsAnimation;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -43,13 +43,15 @@ const DPR = Number(params.get('dpr') || 2);
 const PX = Math.round(S * DPR);
 // The glass Reuleaux triangle (src/animation.js) sits in the top-right corner, past the top and right
 // edges. The extension draws the glass itself (it blurs the page behind); the frames carry only the
-// hands, clipped to the triangle as it slides. Here (not ?bare) a flat tint stands in for the glass.
+// hands, clipped to the triangle (where it is as it slides, if it slides). Here (not ?bare) a flat tint
+// stands in for the glass. ?motion=fade (default) | slide: how the triangle comes and goes.
 const BARE = params.has('bare');
 const PH = window.PurchaseHandsAnimation;
 // where the hand-off sits in the overlay (the triangle's centre is close by, see PH.SHAPE)
 const HANDOFF = { x: 0.6, y: 0.4 };
 const OUTLINE = PH.shapePoints();
 const SLIDE_DIST = PH.slideDistance(OUTLINE);
+const MOTION = params.get('motion') === 'slide' ? 'slide' : 'fade';
 
 const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);
@@ -80,9 +82,9 @@ const ctx = out.getContext('2d');
 
 function draw(tSec, c2d = ctx) {
   anim.at(tSec);
-  const [dx, dy] = PH.slideAt(tSec, anim.slide, SLIDE_DIST);
+  const { dx, dy, opacity } = PH.backgroundAt(tSec, { motion: MOTION, ...anim.bg }, SLIDE_DIST);
   c2d.clearRect(0, 0, PX, PX);
-  if (dx >= SLIDE_DIST - 1e-6) return; // off the page
+  if (dx >= SLIDE_DIST - 1e-6) return; // slid off the page
   gl.render(scene, cam);
   c2d.save();
   c2d.beginPath();
@@ -92,7 +94,9 @@ function draw(tSec, c2d = ctx) {
     const grad = c2d.createLinearGradient(PX, 0, 0, PX);
     grad.addColorStop(0, 'rgba(98, 108, 122, 0.72)'); grad.addColorStop(1, 'rgba(58, 66, 78, 0.82)');
     c2d.fillStyle = grad;
+    c2d.globalAlpha = opacity;
     c2d.fill();
+    c2d.globalAlpha = 1;
   }
   c2d.clip();
   c2d.drawImage(gl.domElement, 0, 0);
@@ -112,7 +116,7 @@ window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9) => {
     draw(Math.min(i / fps, anim.duration), c2);
     frames.push(c.toDataURL(type, quality));
   }
-  return { fps, size: PX, count: n, duration: anim.duration, still: anim.still, slide: anim.slide, frames };
+  return { fps, size: PX, count: n, duration: anim.duration, still: anim.still, bg: { motion: MOTION, ...anim.bg }, frames };
 };
 
 const scrub = document.getElementById('scrub');

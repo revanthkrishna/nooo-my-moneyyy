@@ -2,7 +2,7 @@
 /* Renders the 3D purchase animation (design/hand3d/anim.html) into WebP frames for the extension:
      src/anim/frames/000.webp … and src/anim/anim.json
    Needs the test server running (npm run serve) and Google Chrome installed.
-   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] [--skin yellow]
+   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] [--skin yellow] [--motion fade|slide]
    (skin tones: yellow (default), light, medium-light, medium, medium-dark, dark — see design/hand3d/cartoon.js) */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -19,7 +19,8 @@ const DPR = arg('dpr', 2);
 const FPS = arg('fps', 24);
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SKIN = (() => { const i = process.argv.indexOf('--skin'); return i > 0 ? process.argv[i + 1] : 'yellow'; })();
-const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dpr=${DPR}&skin=${SKIN}`;
+const MOTION = (() => { const i = process.argv.indexOf('--motion'); return i > 0 ? process.argv[i + 1] : 'fade'; })();
+const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dpr=${DPR}&skin=${SKIN}&motion=${MOTION}`;
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -50,8 +51,9 @@ try {
     duration: res.duration,
     // The frame that best shows the hand-off, used as the still for reduced motion.
     stillFrame: Math.round(res.still * res.fps),
-    // When the glass triangle slides in and out (seconds); the player moves the glass with the frames.
-    slide: res.slide,
+    // How and when the glass triangle comes and goes (fade or slide, seconds); the player moves or
+    // fades the glass in step with the frames.
+    bg: res.bg,
   };
   fs.writeFileSync(path.join(outDir, 'anim.json'), JSON.stringify(meta, null, 2) + '\n');
   console.log(`wrote ${res.count} frames (${(bytes / 1024).toFixed(0)} KB) at ${res.size}px, ${res.fps} fps → src/anim/`);

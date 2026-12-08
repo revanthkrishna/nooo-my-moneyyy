@@ -70,17 +70,33 @@ test('the triangle fills the top-right corner, peeks past the top and right edge
   assert.ok(Math.min(...pts.map((p) => p[0])) >= 0 && Math.max(...pts.map((p) => p[1])) <= 1, 'not cut by the overlay box');
 });
 
-test('the triangle slides in and out along the diagonal, off the page at both ends', () => {
+test('anim.json says how the triangle comes and goes', () => {
+  assert.ok(meta.bg && ['fade', 'slide'].includes(meta.bg.motion), 'bg.motion');
+  assert.ok(meta.bg.in[1] <= meta.bg.out[0] && meta.bg.out[1] <= meta.duration);
+});
+
+test('fading: invisible at both ends, fully there in between, never moving', () => {
+  const bg = { motion: 'fade', ...meta.bg };
+  const at = (t) => A.backgroundAt(t, bg, 1);
+  assert.strictEqual(at(bg.in[0]).opacity, 0);
+  assert.strictEqual(at((bg.in[1] + bg.out[0]) / 2).opacity, 1);
+  assert.strictEqual(at(bg.out[1]).opacity, 0);
+  for (let t = 0; t <= meta.duration; t += 0.02) {
+    const { dx, dy, opacity } = at(t);
+    assert.ok(dx === 0 && dy === 0 && opacity >= 0 && opacity <= 1, `at ${t}`);
+  }
+});
+
+test('sliding: in and out along the diagonal, off the page at both ends', () => {
   const pts = A.shapePoints();
   const d = A.slideDistance(pts);
-  const slide = meta.slide;
-  assert.ok(slide, 'anim.json records the slide timings');
-  const at = (t) => A.slideAt(t, slide, d);
-  assert.deepStrictEqual(at(slide.in[0]), [d, -d]);
-  assert.deepStrictEqual(at((slide.in[1] + slide.out[0]) / 2), [0, -0]);
-  assert.deepStrictEqual(at(slide.out[1]), [d, -d]);
+  const bg = { ...meta.bg, motion: 'slide' };
+  const at = (t) => A.backgroundAt(t, bg, d);
+  assert.deepStrictEqual(at(bg.in[0]), { dx: d, dy: -d, opacity: 1 });
+  assert.strictEqual(at((bg.in[1] + bg.out[0]) / 2).dx, 0);
+  assert.deepStrictEqual(at(bg.out[1]), { dx: d, dy: -d, opacity: 1 });
   for (let t = 0; t <= meta.duration; t += 0.02) {
-    const [dx, dy] = at(t);
+    const { dx, dy } = at(t);
     assert.ok(Math.abs(dx + dy) < 1e-9 && dx >= 0 && dx <= d, `diagonal at ${t}`);
   }
   // fully off: every point is past the right edge or above the top

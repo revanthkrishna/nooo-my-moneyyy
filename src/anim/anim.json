@@ -4,7 +4,8 @@
   "size": 640,
   "duration": 1.6,
   "stillFrame": 23,
-  "slide": {
+  "bg": {
+    "motion": "fade",
     "in": [
       0,
       0.22
