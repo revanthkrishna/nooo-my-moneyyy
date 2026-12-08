@@ -9,17 +9,29 @@
     body.dark { background: #1b1b1f; color: #eee; }
     button { font: inherit; padding: 8px 14px; margin: 0 8px 8px 0; border-radius: 10px; border: 1px solid #ccc; background: #fff; color: #1a1a1a; cursor: pointer; }
     p { max-width: 560px; opacity: .75; }
+    /* something busy behind the top-right corner, so the glass has a page to blur */
+    .busy { position: fixed; top: 0; right: 0; width: 420px; height: 420px; z-index: -1; overflow: hidden; }
+    .busy span { position: absolute; border-radius: 50%; }
+    .busy .s1 { width: 190px; height: 190px; right: 30px; top: 40px; background: #ff5a5f; }
+    .busy .s2 { width: 150px; height: 150px; right: 170px; top: 150px; background: #2ec4b6; }
+    .busy .s3 { width: 110px; height: 110px; right: 20px; top: 230px; background: #7b61ff; }
+    .busy b { position: absolute; right: 24px; font: 800 30px/1.1 system-ui, sans-serif; color: #1a1a1a; }
+    body.dark .busy b { color: #eee; }
+    body.plain .busy { display: none; }
   </style>
 </head>
 <body>
+  <div class="busy" aria-hidden="true"><span class="s1"></span><span class="s2"></span><span class="s3"></span>
+    <b style="top: 24px">Order summary</b><b style="top: 120px">Total $48.00</b><b style="top: 216px">Place order</b><b style="top: 312px">Thank you!</b></div>
   <h1>Animation preview</h1>
   <p>Plays the overlay exactly as the extension does, from the pre-rendered frames in <code>src/anim/</code>. To change the animation itself, edit <code>design/hand3d/anim.js</code> (scrub it at <a href="../../design/hand3d/anim.html">design/hand3d/anim.html</a>) and run <code>npm run render</code>.</p>
   <div>
     <button id="play">Play</button>
     <button id="dark">Toggle dark page</button>
+    <button id="plain">Toggle busy corner</button>
   </div>
   <p id="status"></p>
-  <script src="../../src/animation.js?v=3d"></script>
+  <script src="../../src/animation.js?v=glass"></script>
   <script>
     const status = document.getElementById('status');
     document.getElementById('play').onclick = async () => {
@@ -34,6 +46,7 @@
       status.textContent = 'Opened as a file, so the frames cannot be loaded. Run "npm run serve" and open http://127.0.0.1:8787/test/pages/animation-preview.html';
     };
     document.getElementById('dark').onclick = () => document.body.classList.toggle('dark');
+    document.getElementById('plain').onclick = () => document.body.classList.toggle('plain');
   </script>
 </body>
 </html>

@@ -22,6 +22,7 @@
   "three/addons/": "../../node_modules/three/examples/jsm/"
 } }
 </script>
+<script src="../../src/animation.js"></script>
 </head>
 <body>
 <div class="stage"><canvas id="out"></canvas></div>
@@ -40,12 +41,15 @@ const params = new URLSearchParams(location.search);
 const S = Number(params.get('size') || 420);       // CSS px of the square overlay
 const DPR = Number(params.get('dpr') || 2);
 const PX = Math.round(S * DPR);
-// The circle peeks in from the top-right corner, cut by the top and right edges.
-// big enough to reach the top-right corner, so the shape sits flush in it (corner at 0.566 away)
-const CIRCLE = { x: 0.6, y: 0.4, r: 0.57 };
-// circle colours (top → bottom of a mild gradient); ?bg=top,bottom to try others (hex without #)
-const BG_PARAM = (params.get('bg') || '').split(',').filter(Boolean).map((h) => '#' + h);
-const BG_TOP = BG_PARAM[0] || '#5d6673', BG_BOTTOM = BG_PARAM[1] || '#414953'; // slate: neutral
+// The glass Reuleaux triangle (src/animation.js) sits in the top-right corner, past the top and right
+// edges. The extension draws the glass itself (it blurs the page behind); the frames carry only the
+// hands, clipped to the triangle as it slides. Here (not ?bare) a flat tint stands in for the glass.
+const BARE = params.has('bare');
+const PH = window.PurchaseHandsAnimation;
+// where the hand-off sits in the overlay (the triangle's centre is close by, see PH.SHAPE)
+const HANDOFF = { x: 0.6, y: 0.4 };
+const OUTLINE = PH.shapePoints();
+const SLIDE_DIST = PH.slideDistance(OUTLINE);
 
 const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);
@@ -65,8 +69,8 @@ const DIST = Number(params.get('dist') || 0.85);
 const target = anim.layout.noteCentre.clone().add(new THREE.Vector3(0, -0.02, Number(params.get('tz') || -0.03)));
 cam.position.set(target.x, target.y + Math.sin(ELEV) * DIST, target.z + Math.cos(ELEV) * DIST);
 cam.lookAt(target);
-// Shift the view so the hand-off sits at the circle's centre.
-cam.setViewOffset(PX, PX, (0.5 - CIRCLE.x) * PX, (0.5 - CIRCLE.y) * PX, PX, PX);
+// Shift the view so the hand-off sits in the middle of the triangle.
+cam.setViewOffset(PX, PX, (0.5 - HANDOFF.x) * PX, (0.5 - HANDOFF.y) * PX, PX, PX);
 cam.updateProjectionMatrix();
 
 const out = document.getElementById('out');
@@ -76,18 +80,20 @@ const ctx = out.getContext('2d');
 
 function draw(tSec, c2d = ctx) {
   anim.at(tSec);
-  const k = anim.circle(tSec);
+  const [dx, dy] = PH.slideAt(tSec, anim.slide, SLIDE_DIST);
   c2d.clearRect(0, 0, PX, PX);
-  if (k <= 0.001) return;
+  if (dx >= SLIDE_DIST - 1e-6) return; // off the page
   gl.render(scene, cam);
   c2d.save();
   c2d.beginPath();
-  c2d.arc(CIRCLE.x * PX, CIRCLE.y * PX, CIRCLE.r * PX * k, 0, Math.PI * 2);
-  // a mild gradient from lighter at the top to deeper at the bottom
-  const grad = c2d.createLinearGradient(0, (CIRCLE.y - CIRCLE.r) * PX, 0, (CIRCLE.y + CIRCLE.r) * PX);
-  grad.addColorStop(0, BG_TOP); grad.addColorStop(1, BG_BOTTOM);
-  c2d.fillStyle = grad;
-  c2d.fill();
+  OUTLINE.forEach(([x, y], i) => c2d[i ? 'lineTo' : 'moveTo']((x + dx) * PX, (y + dy) * PX));
+  c2d.closePath();
+  if (!BARE) {
+    const grad = c2d.createLinearGradient(PX, 0, 0, PX);
+    grad.addColorStop(0, 'rgba(98, 108, 122, 0.55)'); grad.addColorStop(1, 'rgba(58, 66, 78, 0.68)');
+    c2d.fillStyle = grad;
+    c2d.fill();
+  }
   c2d.clip();
   c2d.drawImage(gl.domElement, 0, 0);
   c2d.restore();
@@ -106,7 +112,7 @@ window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9) => {
     draw(Math.min(i / fps, anim.duration), c2);
     frames.push(c.toDataURL(type, quality));
   }
-  return { fps, size: PX, count: n, duration: anim.duration, still: anim.still, frames };
+  return { fps, size: PX, count: n, duration: anim.duration, still: anim.still, slide: anim.slide, frames };
 };
 
 const scrub = document.getElementById('scrub');

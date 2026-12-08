@@ -44,3 +44,45 @@ test('the manifest loads the player and exposes the frames to pages', () => {
   const war = manifest.web_accessible_resources.flatMap((w) => w.resources);
   assert.ok(war.includes('src/anim/*') && war.includes('src/anim/frames/*'));
 });
+
+test('the glass background is a Reuleaux triangle: the same width in every direction', () => {
+  const pts = A.shapePoints();
+  const want = A.SHAPE.width + 2 * A.SHAPE.round;
+  for (let deg = 0; deg < 180; deg += 3) {
+    const n = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
+    const proj = pts.map(([x, y]) => x * n[0] + y * n[1]);
+    assert.ok(Math.abs(Math.max(...proj) - Math.min(...proj) - want) < 0.002, `width at ${deg}°`);
+  }
+});
+
+test('the triangle fills the top-right corner, peeks past the top and right edges, and stays on the overlay', () => {
+  const pts = A.shapePoints();
+  const inside = (x, y) => {
+    let c = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [a, b] = pts[i], [e, f] = pts[j];
+      if ((b > y) !== (f > y) && x < ((e - a) * (y - b)) / (f - b) + a) c = !c;
+    }
+    return c;
+  };
+  assert.ok(inside(0.999, 0.001), 'covers the corner');
+  assert.ok(Math.min(...pts.map((p) => p[1])) < 0 && Math.max(...pts.map((p) => p[0])) > 1, 'peeks past the edges');
+  assert.ok(Math.min(...pts.map((p) => p[0])) >= 0 && Math.max(...pts.map((p) => p[1])) <= 1, 'not cut by the overlay box');
+});
+
+test('the triangle slides in and out along the diagonal, off the page at both ends', () => {
+  const pts = A.shapePoints();
+  const d = A.slideDistance(pts);
+  const slide = meta.slide;
+  assert.ok(slide, 'anim.json records the slide timings');
+  const at = (t) => A.slideAt(t, slide, d);
+  assert.deepStrictEqual(at(slide.in[0]), [d, -d]);
+  assert.deepStrictEqual(at((slide.in[1] + slide.out[0]) / 2), [0, -0]);
+  assert.deepStrictEqual(at(slide.out[1]), [d, -d]);
+  for (let t = 0; t <= meta.duration; t += 0.02) {
+    const [dx, dy] = at(t);
+    assert.ok(Math.abs(dx + dy) < 1e-9 && dx >= 0 && dx <= d, `diagonal at ${t}`);
+  }
+  // fully off: every point is past the right edge or above the top
+  for (const [x, y] of pts) assert.ok(x + d > 1 || y - d < 0);
+});

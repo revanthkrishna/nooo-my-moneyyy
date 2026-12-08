@@ -34,6 +34,50 @@
     return i >= meta.count ? -1 : Math.max(0, i);
   }
 
+  /* The glass background: a Reuleaux triangle (constant width, each side an arc centred on the
+     opposite corner) with softly rounded corners, in overlay units (0..1 across the square).
+     One corner points down into the page; its top side runs past the top edge and its right corner
+     past the right edge, so it sits flush in the top-right corner of the page. */
+  const SHAPE = { cx: 0.62, cy: 0.36, width: 1.0, round: 0.05, dir: 90 };
+
+  /** Outline points of the rounded triangle: for each outward normal direction, the boundary point
+      that faces it (a corner's rounding, or a point on the arc opposite a corner). */
+  function shapePoints(n = 180, shape = SHAPE) {
+    const { cx, cy, width: w, round: r, dir } = shape;
+    const R = w / Math.sqrt(3);
+    const rad = (d) => (d * Math.PI) / 180;
+    const off = (a, b) => ((a - b + 540) % 360) - 180; // signed angle a − b in (−180, 180]
+    const V = [0, 1, 2].map((k) => [cx + R * Math.cos(rad(dir + 120 * k)), cy + R * Math.sin(rad(dir + 120 * k))]);
+    const pts = [];
+    for (let j = 0; j < n; j++) {
+      const phi = dir + (360 * j) / n;
+      const nx = Math.cos(rad(phi)), ny = Math.sin(rad(phi));
+      let p = null;
+      for (let k = 0; k < 3 && !p; k++) {
+        if (Math.abs(off(phi, dir + 120 * k)) <= 30) p = V[k];
+        else if (Math.abs(off(phi, dir + 120 * k + 180)) <= 30) p = [V[k][0] + w * nx, V[k][1] + w * ny];
+      }
+      pts.push([p[0] + r * nx, p[1] + r * ny]);
+    }
+    return pts;
+  }
+
+  /** How far the triangle moves along the diagonal (right and up, in overlay units) to be fully off the page. */
+  function slideDistance(pts) {
+    return Math.max(...pts.map(([x, y]) => Math.min(1 - x, y))) + 0.02;
+  }
+
+  /** The triangle's offset at `t` seconds: it slides in diagonally from the top-right corner,
+      easing to a stop, and slides back out the same way, speeding up as it goes.
+      slide = { in: [t0, t1], out: [t0, t1] }; returns [dx, dy] in overlay units. */
+  function slideAt(t, slide, dist) {
+    const seg = (a, b) => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : t >= b ? 1 : 0);
+    const away = t < slide.out[0]
+      ? Math.pow(1 - seg(slide.in[0], slide.in[1]), 4) // 1 = off the page, 0 = in place
+      : Math.pow(seg(slide.out[0], slide.out[1]), 3);
+    return [away * dist, -away * dist];
+  }
+
   const frameName = (i) => 'frames/' + String(i).padStart(3, '0') + '.webp';
 
   let cache = null; // { meta, blobs } — fetched once per page, only when a purchase happens
@@ -53,6 +97,59 @@
 
   let active = null;
 
+  /* Glass, after the glassmorphism skill (github.com/pedronauck/skills): a smoked, slightly
+     translucent tint that blurs and saturates the page behind it, a soft sheen from the top right,
+     and a thin light rim brighter towards the top right. Nothing above the glass may set filter,
+     opacity < 1, mask or clip-path, or the blur would only see the overlay itself. All styling goes
+     through the CSSOM (element.style), which page CSPs allow, rather than a <style> element. */
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  function makeGlass(doc, size) {
+    const pts = shapePoints();
+    const glass = doc.createElement('div');
+    glass.style.cssText =
+      'position: absolute; inset: 0; will-change: transform;' +
+      'clip-path: polygon(' + pts.map(([x, y]) => (x * 100).toFixed(2) + '% ' + (y * 100).toFixed(2) + '%').join(', ') + ');' +
+      'background:' +
+      ' radial-gradient(90% 70% at 88% 8%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 60%),' +
+      ' linear-gradient(225deg, rgba(104, 114, 128, 0.46), rgba(52, 60, 72, 0.62));' +
+      '-webkit-backdrop-filter: blur(16px) saturate(1.6) brightness(1.02);' +
+      'backdrop-filter: blur(16px) saturate(1.6) brightness(1.02);';
+
+    const rim = doc.createElementNS(SVG_NS, 'svg');
+    rim.setAttribute('viewBox', '0 0 100 100');
+    rim.setAttribute('preserveAspectRatio', 'none');
+    rim.style.cssText = 'position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; will-change: transform;';
+    const grad = doc.createElementNS(SVG_NS, 'linearGradient');
+    grad.setAttribute('id', 'rim');
+    grad.setAttribute('gradientUnits', 'userSpaceOnUse');
+    [['x1', 100], ['y1', 0], ['x2', 10], ['y2', 90]].forEach(([k, v]) => grad.setAttribute(k, v));
+    [[0, 0.8], [0.55, 0.35], [1, 0.18]].forEach(([o, a]) => {
+      const stop = doc.createElementNS(SVG_NS, 'stop');
+      stop.setAttribute('offset', o);
+      stop.setAttribute('stop-color', '#fff');
+      stop.setAttribute('stop-opacity', a);
+      grad.appendChild(stop);
+    });
+    const defs = doc.createElementNS(SVG_NS, 'defs');
+    defs.appendChild(grad);
+    const path = doc.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', 'M' + pts.map(([x, y]) => (x * 100).toFixed(2) + ' ' + (y * 100).toFixed(2)).join(' L') + ' Z');
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'url(#rim)');
+    path.setAttribute('stroke-width', '1.25');
+    path.setAttribute('vector-effect', 'non-scaling-stroke');
+    rim.append(defs, path);
+
+    const dist = slideDistance(pts);
+    const place = (t, slide) => {
+      const [dx, dy] = slideAt(t, slide, dist);
+      const tf = 'translate(' + (dx * size).toFixed(2) + 'px, ' + (dy * size).toFixed(2) + 'px)';
+      glass.style.transform = tf;
+      rim.style.transform = tf;
+    };
+    return { glass, rim, place };
+  }
+
   function makeOverlay(doc, size, px) {
     const host = doc.createElement('purchase-hands-overlay');
     host.style.cssText =
@@ -60,13 +157,14 @@
       'z-index: 2147483647; pointer-events: none; contain: strict;';
     host.setAttribute('aria-hidden', 'true');
     const shadow = host.attachShadow({ mode: 'closed' });
+    const { glass, rim, place } = makeGlass(doc, size);
     const canvas = doc.createElement('canvas');
     canvas.width = px;
     canvas.height = px;
-    canvas.style.cssText = `display: block; width: ${size}px; height: ${size}px;`;
-    shadow.appendChild(canvas);
+    canvas.style.cssText = `position: absolute; inset: 0; display: block; width: ${size}px; height: ${size}px;`;
+    shadow.append(glass, rim, canvas);
     doc.documentElement.appendChild(host);
-    return { host, canvas, ctx: canvas.getContext('2d') };
+    return { host, canvas, ctx: canvas.getContext('2d'), glass, rim, place };
   }
 
   const skip = (reason) => {
@@ -88,7 +186,9 @@
     }
     const { meta, blobs } = data;
     const size = overlaySize(root.innerWidth);
-    const { host, canvas, ctx } = makeOverlay(doc, size, meta.size);
+    const { host, canvas, ctx, glass, rim, place } = makeOverlay(doc, size, meta.size);
+    const slide = meta.slide || { in: [0, 0], out: [meta.duration, meta.duration] };
+    place(0, slide);
 
     let stopped = false;
     let resolveDone;
@@ -113,6 +213,7 @@
     const draw = async (i) => {
       const bmp = await get(i);
       if (stopped || !bmp) return;
+      place(i / meta.fps, slide); // the glass moves with the hands drawn in the frame
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     };
@@ -122,15 +223,17 @@
     setTimeout(stop, (meta.duration + 3) * 1000);
 
     if (reduced) {
-      // No motion: the hand-off moment as a still, fading in and out.
-      canvas.style.opacity = '0';
-      canvas.style.transition = 'opacity 250ms ease-out';
+      // No motion: the hand-off moment as a still, fading in and out. Each layer fades on its own:
+      // opacity on a parent of the glass would stop it blurring the page.
+      const layers = [glass, rim, canvas];
+      const fade = (o, ms, curve) => layers.forEach((el) => {
+        el.style.transition = 'opacity ' + ms + 'ms ' + curve;
+        el.style.opacity = o;
+      });
+      layers.forEach((el) => { el.style.opacity = '0'; });
       await draw(meta.stillFrame);
-      root.requestAnimationFrame(() => { canvas.style.opacity = '1'; });
-      setTimeout(() => {
-        canvas.style.transition = 'opacity 350ms ease-in';
-        canvas.style.opacity = '0';
-      }, 1350);
+      root.requestAnimationFrame(() => fade('1', 250, 'ease-out'));
+      setTimeout(() => fade('0', 350, 'ease-in'), 1350);
       setTimeout(stop, 1750);
       return done;
     }
@@ -161,6 +264,6 @@
     return done;
   }
 
-  root.PurchaseHandsAnimation = { play, frameAt, overlaySize };
+  root.PurchaseHandsAnimation = { play, frameAt, overlaySize, SHAPE, shapePoints, slideDistance, slideAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PurchaseHandsAnimation;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

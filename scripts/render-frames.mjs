@@ -50,6 +50,8 @@ try {
     duration: res.duration,
     // The frame that best shows the hand-off, used as the still for reduced motion.
     stillFrame: Math.round(res.still * res.fps),
+    // When the glass triangle slides in and out (seconds); the player moves the glass with the frames.
+    slide: res.slide,
   };
   fs.writeFileSync(path.join(outDir, 'anim.json'), JSON.stringify(meta, null, 2) + '\n');
   console.log(`wrote ${res.count} frames (${(bytes / 1024).toFixed(0)} KB) at ${res.size}px, ${res.fps} fps → src/anim/`);
