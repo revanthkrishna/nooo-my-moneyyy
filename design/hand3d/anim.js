@@ -37,9 +37,8 @@ export const T = {
   giverIn: [0.22, 0.6], // your hand brings the notes up to it
   takerClose: [0.52, 0.94], // it rotates and closes on the notes together, smoothly
   grip: [0.86, 0.94], // the notes are theirs once it has closed
-  release: [0.94, 1.04], // your thumb lifts off and your fingers relax open
-  giverBack: [0.98, 1.14], // you slide down off the notes
-  giverOut: [1.14, 1.4],
+  release: [0.94, 1.16], // your thumb lifts off and your fingers relax open…
+  giverOut: [0.95, 1.38], // …while your hand draws back down the notes' line and away, in one motion
   takerOut: [1.02, 1.4], // they pull back with the notes
   circleOut: [1.44, 1.56],
   end: 1.58,
@@ -374,20 +373,21 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   };
   const shift = (at, d) => ({ p: at.p.clone().add(d), q: at.q.clone() });
   const giverFrom = shift(giverAt, giverArm.clone().multiplyScalar(0.32));
-  const giverBack = shift(giverAt, W.out.clone().multiplyScalar(-0.08));
-  const giverTo = shift(giverBack, W.out.clone().multiplyScalar(-0.32)); // straight down the notes' line
+  const giverTo = shift(giverAt, W.out.clone().multiplyScalar(-0.4)); // straight down the notes' line
   const takerFrom = shift(takerWait, takerArm.clone().multiplyScalar(0.32));
   const takerTo = shift(takerAt, takerArm.clone().multiplyScalar(0.32).add(new THREE.Vector3(0, 0.05, 0)));
 
   function at(t, { surface = true } = {}) {
     // You
     const gIn = ease.out(seg(t, ...T.giverIn));
-    const gBack = ease.inOut(seg(t, ...T.giverBack));
-    const gOut = ease.in(seg(t, ...T.giverOut));
-    if (gOut > 0) placeAt(giver, giverBack, giverTo, gOut);
-    else if (gBack > 0) placeAt(giver, giverAt, giverBack, gBack);
+    // drawing back starts with the fingers opening — already moving from the first frame — and
+    // gathers speed on the way out
+    const xo = seg(t, ...T.giverOut);
+    const gOut = xo * (0.4 + 0.6 * xo);
+    if (gOut > 0) placeAt(giver, giverAt, giverTo, gOut);
     else placeAt(giver, giverFrom, giverAt, gIn);
-    const gPose = mixPose(POSES.hold, POSES.release, ease.out(seg(t, ...T.release)));
+    // the fingers open over the release, alongside the drawing back (not all at once first)
+    const gPose = mixPose(POSES.hold, POSES.release, 1 - (1 - seg(t, ...T.release)) ** 2);
     giver.holder.visible = t > T.giverIn[0] && gOut < 1;
 
     // The notes: with you until their hand has closed, then with them.
