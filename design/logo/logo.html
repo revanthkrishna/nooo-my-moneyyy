@@ -29,7 +29,6 @@ const bx = (Math.min(...xs) + Math.max(...xs)) / 2, by = (Math.min(...ys) + Math
 const span = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
 const MARGIN = 0.035;
 const SHAPE_PTS = raw.map(([x, y]) => [0.5 + (x - bx) / span * (1 - 2 * MARGIN), 0.5 + (y - by) / span * (1 - 2 * MARGIN)]);
-const CENTRE = [0.5 - bx / span * (1 - 2 * MARGIN), 0.5 - by / span * (1 - 2 * MARGIN)]; // the shape's own centre
 
 function shapePath(px) {
   const p = new Path2D();
@@ -38,7 +37,7 @@ function shapePath(px) {
   return p;
 }
 
-// the picture, trimmed to its opaque pixels, and the biggest spot for it fully inside the triangle
+// the picture, trimmed to its opaque pixels
 const img = new Image();
 img.src = 'money-wings.png';
 let PIC, FIT;
@@ -52,32 +51,11 @@ img.onload = () => {
   }
   PIC = document.createElement('canvas'); PIC.width = x1 - x0 + 1; PIC.height = y1 - y0 + 1;
   PIC.getContext('2d').drawImage(c, x0, y0, PIC.width, PIC.height, 0, 0, PIC.width, PIC.height);
-  // opaque sample points of the picture, in 0..1 of its box
-  const mask = [];
-  const pd = PIC.getContext('2d').getImageData(0, 0, PIC.width, PIC.height).data;
-  for (let j = 0; j <= 80; j++) for (let i = 0; i <= 80; i++) {
-    const x = Math.min(PIC.width - 1, Math.round(i / 80 * (PIC.width - 1))), y = Math.min(PIC.height - 1, Math.round(j / 80 * (PIC.height - 1)));
-    if (pd[(y * PIC.width + x) * 4 + 3] > 24) mask.push([i / 80, j / 80]);
-  }
-  // keep this far in from the edge (of a 1-unit logo), for a little breathing room
-  const INSET = +(new URLSearchParams(location.search).get('inset') || 0.06);
-  const probe = document.createElement('canvas').getContext('2d');
-  const path = shapePath(1000);
-  const inside = (x, y) => {
-    if (!probe.isPointInPath(path, x * 1000, y * 1000)) return false;
-    for (let a = 0; a < 8; a++) if (!probe.isPointInPath(path, (x + INSET * Math.cos(a * Math.PI / 4)) * 1000, (y + INSET * Math.sin(a * Math.PI / 4)) * 1000)) return false;
-    return true;
-  };
-  const aspect = PIC.width / PIC.height;
-  const fits = (w, cx, cy) => { const h = w / aspect; return mask.every(([u, v]) => inside(cx + (u - 0.5) * w, cy + (v - 0.5) * h)); };
-  FIT = { w: 0, cx: CENTRE[0], cy: CENTRE[1] };
-  for (let dx = -0.08; dx <= 0.0801; dx += 0.01) for (let dy = -0.08; dy <= 0.0801; dy += 0.01) {
-    const cx = CENTRE[0] + dx, cy = CENTRE[1] + dy;
-    let lo = FIT.w, hi = 1.2;
-    if (!fits(lo + 1e-4, cx, cy)) continue;
-    for (let k = 0; k < 18; k++) { const m = (lo + hi) / 2; if (fits(m, cx, cy)) lo = m; else hi = m; }
-    if (lo > FIT.w) FIT = { w: lo, cx, cy };
-  }
+  // where the picture sits, as placed by hand on the storyboard's "Logo · picture position" artboard:
+  // its box there (px, on a 512 px logo drawn at 64, 64), as fractions of the logo
+  const BOARD = { left: 179, top: 161, width: 337.4, origin: 64, size: 512 };
+  const w = BOARD.width / BOARD.size, h = w * PIC.height / PIC.width;
+  FIT = { w, cx: (BOARD.left - BOARD.origin) / BOARD.size + w / 2, cy: (BOARD.top - BOARD.origin) / BOARD.size + h / 2 };
   render();
   document.title += ' · ready';
 };
