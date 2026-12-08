@@ -268,12 +268,13 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     return { p: at.p.clone().sub(takerPivot).applyQuaternion(R).add(takerPivot).add(W.out.clone().multiplyScalar(lift)), q: at.q.clone().premultiply(R) };
   };
   // Waiting: as open as it can be with the notes coming in between thumb and fingers, turned about
-  // the arm (diagonal, ready to receive), a little higher.
+  // the arm (diagonal, ready to receive) — and already as far out as the grasp, so it doesn't have to
+  // reach further once the notes arrive (only higher if the incoming notes would hit it).
   let wBest = null;
   // Before it grasps, the hand is turned open about its forearm so you can see into the palm.
   const TO_CAMERA = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
   const palmFacing = (h) => new THREE.Vector3(0, 0, -1).transformDirection(h.root.matrixWorld).dot(TO_CAMERA);
-  for (const lift of [0.04, 0.055, 0.07]) for (const open of [0]) for (const ang of [-55, -50, -45, -40, -35, 35, 40, 45, 50, 55]) {
+  for (const lift of [0, 0.01, 0.02, 0.03, 0.04, 0.055, 0.07]) for (const open of [0]) for (const ang of [-55, -50, -45, -40, -35, 35, 40, 45, 50, 55]) {
     const a = aboutArm(takerAt, ang, lift);
     taker.holder.position.copy(a.p);
     taker.holder.quaternion.copy(a.q);
