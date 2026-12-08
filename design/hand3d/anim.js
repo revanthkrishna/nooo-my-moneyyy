@@ -12,13 +12,12 @@
 
    Everything is a pure function of time t, so frames can be rendered in any order. */
 import * as THREE from 'three';
-import { CartoonHand, FINGERS, DEFAULT_SKIN } from './cartoon.js';
+import { CartoonHand, FINGERS, DEFAULT_SKIN, R_INDEX, R_THUMB } from './cartoon.js';
 
 export const MINT = '#62D3A1';
 export const NOTES = 3;
 const NOTE_W = 0.156, NOTE_H = 0.066; // a real banknote is about 15.6 × 6.6 cm
 const STACK = 0.003; // thickness of the stack
-const R_INDEX = 0.0122, R_THUMB = 0.0122; // radii of the index middle segment and the thumb tip
 const TOL = 0.0008; // touching is fine, overlapping by more than this is not
 
 const clamp01 = (x) => Math.min(1, Math.max(0, x));

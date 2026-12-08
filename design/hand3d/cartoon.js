@@ -28,15 +28,21 @@ export const LIMITS = {
 const clampTo = (v, [a, b]) => Math.min(b, Math.max(a, v));
 
 // Proportions (metres): chunky, cartoon-ish but hand-sized.
-const PALM = { w: 0.086, wWrist: 0.066, len: 0.088, thick: 0.03, round: 0.014 };
+// Proportions follow the emoji hands: the palm about four finger-widths across, slim fingers that
+// taper a little to round tips, a short little finger.
+const PALM = { w: 0.08, wWrist: 0.062, len: 0.088, thick: 0.029, round: 0.014 };
 const FINGER_DEF = {
   //        knuckle x, y,     fan°, lengths [prox, mid, tip],   radii [prox, mid, tip]
-  index: { x: -0.0285, y: 0.083, fan: -6, len: [0.033, 0.021, 0.019], r: [0.0126, 0.0122, 0.0118] },
-  middle: { x: -0.0093, y: 0.088, fan: -1.5, len: [0.036, 0.024, 0.020], r: [0.0129, 0.0125, 0.012] },
-  ring: { x: 0.0093, y: 0.085, fan: 3.5, len: [0.034, 0.022, 0.019], r: [0.0124, 0.012, 0.0115] },
-  pinky: { x: 0.027, y: 0.077, fan: 9, len: [0.027, 0.017, 0.016], r: [0.0112, 0.0108, 0.0104] },
+  index: { x: -0.0275, y: 0.083, fan: -6, len: [0.033, 0.021, 0.019], r: [0.0124, 0.0119, 0.0113] },
+  middle: { x: -0.0092, y: 0.088, fan: -1.5, len: [0.036, 0.024, 0.020], r: [0.0129, 0.0122, 0.0116] },
+  ring: { x: 0.0092, y: 0.085, fan: 3.5, len: [0.034, 0.022, 0.019], r: [0.0123, 0.0118, 0.0112] },
+  pinky: { x: 0.0262, y: 0.077, fan: 9, len: [0.024, 0.015, 0.014], r: [0.0112, 0.0108, 0.0101] },
 };
-const THUMB_DEF = { base: new THREE.Vector3(-0.027, 0.024, -0.005), len: [0.036, 0.027, 0.025], r: [0.0155, 0.0135, 0.0122] };
+/* Thumb, as in the emoji: shorter than the fingers, thick at the base where it flows into the palm,
+   tapering a little to a round tip as wide as its shaft. */
+const THUMB_DEF = { base: new THREE.Vector3(-0.026, 0.024, -0.005), len: [0.033, 0.021, 0.019], r: [0.017, 0.0125, 0.0115], rTip: 0.0118 };
+// for the grip in anim.js: the index finger's middle segment, and the thumb at the centre of its pad
+export const R_INDEX = FINGER_DEF.index.r[1], R_THUMB = (THUMB_DEF.r[2] + THUMB_DEF.rTip) / 2;
 
 // Skin tones to choose from (emoji-style range, light → dark). The animation takes one by name.
 export const SKIN_TONES = {
@@ -227,7 +233,7 @@ export class CartoonHand {
     }
     const tj = this.joints.thumb, td = THUMB_DEF;
     const tp = [tj.cmc, tj.mcp, tj.ip, tj.tip].map((g) => this.at(g));
-    for (let i = 0; i < 3; i++) out.push({ finger: 'thumb', seg: i, a: tp[i], b: tp[i + 1], ra: td.r[i], rb: i < 2 ? td.r[i + 1] : td.r[i] * 0.92 });
+    for (let i = 0; i < 3; i++) out.push({ finger: 'thumb', seg: i, a: tp[i], b: tp[i + 1], ra: td.r[i], rb: i < 2 ? td.r[i + 1] : td.rTip });
     return out;
   }
 
@@ -290,8 +296,9 @@ export class CartoonHand {
             for (const c of chains[i]) df = Math.min(df, sdCapsule(p, c.a, c.b, c.ra, c.rb));
             // blended into the palm only near its knuckle, so neighbouring fingers stay apart
             const f = i < 4 ? FINGERS[i] : 'thumb';
-            const near = Math.max(0, 1 - p.distanceTo(knuckles[f]) / (f === 'thumb' ? 0.04 : 0.018));
-            d = smin(d, df, (f === 'thumb' ? 0.016 : 0.011) * near);
+            // (the thumb over a wider area: a broad web into the palm, not a neck)
+            const near = Math.max(0, 1 - p.distanceTo(knuckles[f]) / (f === 'thumb' ? 0.05 : 0.022));
+            d = smin(d, df, (f === 'thumb' ? 0.02 : 0.014) * near);
           }
           mc.field[x + y * n + z * n * n] = -d * 400; // inside > 0
         }
