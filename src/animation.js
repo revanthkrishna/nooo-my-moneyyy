@@ -402,12 +402,13 @@
 
     const tick = (now) => {
       if (stopped) return;
-      const ms = now - since;
+      // time in the current phase (read afresh: a phase can change part-way through a tick)
+      const ms = () => now - since;
       if (phase === 'arrive') {
         // the hint comes a few seconds after their hand first asks, with its second ask
         if (reduced) { toWait(now); nextAsk = Infinity; hintAt = now + meta.ask.every * 1000; }
         else {
-          const i = frameAt(ms, P.arrive, meta.fps);
+          const i = frameAt(ms(), P.arrive, meta.fps);
           if (i < 0) { toWait(now); nextAsk = now; hintAt = now + meta.ask.every * 1000; }
           else { show(i, P.arrive.t0 + (i - P.arrive.start) / meta.fps); prefetch(i + 1, 4, P.arrive); }
         }
@@ -419,12 +420,12 @@
         if (hintShown) hint.bounce(); // the hint bounces as their hand asks
       }
       if (phase === 'beckon') {
-        const i = frameAt(ms, P.beckon, meta.fps);
+        const i = frameAt(ms(), P.beckon, meta.fps);
         if (i < 0) { setPhase('wait', now); show(WAITING, meta.waitBg); }
         else { show(i, meta.waitBg); prefetch(i + 1, 4, P.beckon); }
       }
       if (phase === 'settle') {
-        const step = (SETTLE_PER_S * ms) / 1000;
+        const step = (SETTLE_PER_S * ms()) / 1000;
         since = now;
         p = settleTo > p ? Math.min(settleTo, p + step) : Math.max(settleTo, p - step);
         show(dragFrame(p, P.drag), meta.waitBg);
@@ -434,7 +435,7 @@
         }
       }
       if (phase === 'give' && !reduced) {
-        const i = frameAt(ms, P.give, meta.fps);
+        const i = frameAt(ms(), P.give, meta.fps);
         if (i < 0) return stop();
         show(i, P.give.t0 + (i - P.give.start) / meta.fps);
         prefetch(i + 1, 6, P.give);
