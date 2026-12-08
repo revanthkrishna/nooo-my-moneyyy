@@ -44,6 +44,15 @@ export const T = {
   end: 1.6,
 };
 
+// Asking for it (the extension's version, see ask() below), in seconds.
+export const ASK = {
+  arrive: [0, 0.6], // the triangle and their hand come in as in T; then they wait
+  giverPeek: [0.2, 0.6], // meanwhile your hand rises, but only far enough to peek in
+  peek: 0.62, // how far along its way in it stops (0 out of sight … 1 at the hand-off)
+  beckon: 0.9, // one "gimme": their fingers curl in twice
+  every: 3, // and again every few seconds while they wait
+};
+
 // Poses (degrees; cartoon.js clamps every joint to its limits).
 // Holding grip as in IMG_6135 at 14 s: the index goes forward, then hooks down at its middle joint,
 // the other fingers curled under it; the thumb lies along the index on top.
@@ -52,6 +61,10 @@ const OPEN = {
   // fingers close together, spread a little and evenly (with the knuckle fan: −4°, −1.3°, 1.3°, 4°)
   index: { mcp: 5, pip: 6, spread: 1 }, middle: { mcp: 6, pip: 7, spread: 0.5 }, ring: { mcp: 7, pip: 8, spread: -1 }, pinky: { mcp: 8, pip: 9, spread: -3 },
   thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 },
+};
+// "Gimme": the fingers curl in towards the palm (spread as when open)
+const BECKON = {
+  index: { mcp: 50, pip: 75, spread: 1 }, middle: { mcp: 52, pip: 78, spread: 0.5 }, ring: { mcp: 54, pip: 78, spread: -1 }, pinky: { mcp: 56, pip: 78, spread: -3 },
 };
 export const POSES = {};
 // The palm as three capsules (hand space), for collision checks.
@@ -452,6 +465,35 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     taker.setPose(tPose, { surface });
   }
 
+  /* --- asking for it (the extension's version): their hand comes in and waits, and now and then
+         asks for the money with a "gimme" curl of its fingers; yours peeks in at the bottom with the
+         notes and only comes up when you drag it. Once it reaches the point where their hand starts
+         closing (T.takerClose[0]), the hand-off plays on from there exactly as in at(t). ---
+     ask({ t, give, beckon }): t = time in the arrival (0 … ASK.arrive[1]; their hand as in at(t),
+     yours rising to peek in); give = how far you have dragged it up (0 peeking … 1 at the hand-off);
+     beckon = how far through one "gimme" (0 … 1). */
+  const G0 = T.takerClose[0];
+  const giverK0 = ease.out(seg(G0, ...T.giverIn)); // how far along its way in your hand is at G0
+  const beckonCurl = (b) => { // per finger, 0 open … 1 curled: two quick curls, index first
+    const k = {};
+    FINGERS.forEach((f, i) => { const x = clamp01((b - i * 0.04) / (1 - 0.12)); k[f] = Math.sin(2 * Math.PI * x) ** 2; });
+    k.thumb = 0;
+    return k;
+  };
+  function ask({ t = ASK.arrive[1], give = 0, beckon = 0 } = {}, { surface = true } = {}) {
+    placeAt(taker, takerFrom, takerWait, ease.out(seg(t, ...T.takerIn)));
+    taker.holder.visible = t > T.takerIn[0];
+    const gK = lerp(ASK.peek * ease.out(seg(t, ...ASK.giverPeek)), giverK0, give);
+    placeAt(giver, giverFrom, giverAt, gK);
+    giver.holder.visible = gK > 0;
+    notes.matrix.copy(giver.holder.matrixWorld).multiply(notesInGiver);
+    notes.matrixWorldNeedsUpdate = true;
+    notes.visible = giver.holder.visible;
+    const tPose = takerPoseAt(0, giver.holder.visible ? notesFrame() : null);
+    giver.setPose(POSES.hold, { surface });
+    taker.setPose(beckon > 0 ? mixPose(tPose, BECKON, 0, beckonCurl(beckon)) : tPose, { surface });
+  }
+
   /* --- checks ---
      overlaps(t): any part of either hand passing through the notes (more than 0.8 mm).
      handHand(t): the two hands passing through each other. */
@@ -486,7 +528,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   }
 
   return {
-    at, overlaps, handHand, debug: { intrusion, handCaps, notesFrame, lift: () => lastLift, wait: () => WAIT },
+    at, ask, overlaps, handHand, giveFrom: G0, debug: { intrusion, handCaps, notesFrame, lift: () => lastLift, wait: () => WAIT },
     duration: T.end,
     bg: { in: T.bgIn, out: T.bgOut },
     still: T.grip[1] + 0.02,

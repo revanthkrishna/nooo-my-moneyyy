@@ -48,12 +48,22 @@ try {
     fps: res.fps,
     count: res.count,
     size: res.size,
-    duration: res.duration,
-    // The frame that best shows the hand-off, used as the still for reduced motion.
-    stillFrame: Math.round(res.still * res.fps),
+    // The frames come in parts (first frame and count each): arrive (the triangle and their hand come
+    // in, yours peeks in; the last frame is the waiting one), beckon (one "gimme"), drag (your hand
+    // from peeking to the hand-off, shown as it's dragged up) and give (the hand-off, to the end).
+    // arrive and give have t0, the time their first frame shows, for moving the glass in step.
+    parts: res.parts,
     // How and when the glass triangle comes and goes (fade or slide, seconds); the player moves or
-    // fades the glass in step with the frames.
+    // fades the glass in step with the frames. waitBg: the time the glass is in place while waiting.
     bg: res.bg,
+    waitBg: res.waitBg,
+    // Their hand asks again every few seconds while it waits.
+    ask: res.ask,
+    // drag.span: how far up your hand travels from peeking to the hand-off (fraction of the overlay);
+    // drag.from: where the notes sit while peeking.
+    drag: res.drag,
+    // The frame that best shows the hand-off, used as the still for reduced motion.
+    stillFrame: res.still,
   };
   fs.writeFileSync(path.join(outDir, 'anim.json'), JSON.stringify(meta, null, 2) + '\n');
   console.log(`wrote ${res.count} frames (${(bytes / 1024).toFixed(0)} KB) at ${res.size}px, ${res.fps} fps → src/anim/`);

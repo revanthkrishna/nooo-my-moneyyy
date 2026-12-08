@@ -35,11 +35,11 @@
   <script>
     const status = document.getElementById('status');
     document.getElementById('play').onclick = async () => {
-      status.textContent = 'playing…';
+      status.textContent = 'waiting: drag your hand (the one with the notes) up to theirs';
       const t0 = performance.now();
       const res = await PurchaseHandsAnimation.play();
       status.textContent = res && res.ok
-        ? 'finished in ' + Math.round(performance.now() - t0) + ' ms'
+        ? (res.given ? 'handed over, ' : 'left untouched, gone after ') + Math.round(performance.now() - t0) + ' ms'
         : 'did not play: ' + (res && res.reason);
     };
     if (location.protocol === 'file:') {

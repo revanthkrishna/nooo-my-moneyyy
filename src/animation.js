@@ -1,17 +1,27 @@
 /* Purchase Hands: plays the hand-off animation in the top-right corner.
 
+   Their hand comes in and waits, asking for the money with a "gimme" curl of its fingers (once as
+   it arrives, then every few seconds); yours peeks in at the bottom holding the notes. You give it
+   by dragging your hand up to theirs (any upward drag on the triangle, or Enter / Space when it has
+   focus); then the hand-off plays and it all slides away. Left alone for LEAVE_AFTER_MS, it leaves.
+
    The animation is pre-rendered from the 3D scene in design/hand3d/ (see scripts/render-frames.mjs)
    into WebP frames under src/anim/. Here we only fetch those frames and draw them onto a canvas
    inside a closed shadow root, so nothing on the page can style or see it, and no page markup
    rules (CSP for images, Trusted Types) get in the way.
 
-   globalThis.PurchaseHandsAnimation.play() → Promise of { ok: true } when it has finished,
-   or { ok: false, reason } if it could not play (the reason is also logged to the console). */
+   globalThis.PurchaseHandsAnimation.play() → Promise of { ok: true, given } when it has finished
+   (given: whether you handed it over), or { ok: false, reason } if it could not play (the reason is
+   also logged to the console). */
 (function (root) {
   'use strict';
 
   const MIN_SIZE = 220; // CSS px of the square overlay
   const MAX_SIZE = 340;
+  const LEAVE_AFTER_MS = 30000; // untouched this long, it goes away by itself
+  const GIVE_AT = 0.35; // let go past this much of the way up and it goes the rest of the way
+  const SETTLE_PER_S = 3; // how fast your hand finishes the way up, or drops back, after you let go
+  const KEEP_DECODED = 16; // decoded frames kept at once (each is a 640 px bitmap)
 
   // Where the frames live: the extension package, or next to this script on a test page.
   const scriptSrc = root.document && root.document.currentScript && root.document.currentScript.src;
@@ -28,10 +38,21 @@
     return Math.round(Math.max(MIN_SIZE, Math.min(MAX_SIZE, (vw || 1280) * 0.24)));
   }
 
-  /** Which frame to show `ms` after the start, or -1 once the animation is over. */
-  function frameAt(ms, meta) {
-    const i = Math.floor((ms / 1000) * meta.fps);
-    return i >= meta.count ? -1 : Math.max(0, i);
+  /** Which frame of a part (meta.parts.arrive, …) to show `ms` after it started, or -1 once it's over. */
+  function frameAt(ms, part, fps) {
+    const i = Math.floor((ms / 1000) * fps);
+    return i >= part.count ? -1 : part.start + Math.max(0, i);
+  }
+
+  /** How far up you have dragged your hand (0 peeking … 1 at their hand): only upward movement
+      counts, `span` px being the whole way. */
+  function dragProgress(startY, y, span) {
+    return Math.min(1, Math.max(0, (startY - y) / span));
+  }
+
+  /** The drag frame showing your hand `p` of the way up. */
+  function dragFrame(p, part) {
+    return part.start + Math.round(p * (part.count - 1));
   }
 
   /* The glass background: a Reuleaux triangle (constant width, each side an arc centred on the
@@ -178,16 +199,24 @@
     host.style.cssText =
       `all: initial; position: fixed; top: 0; right: 0; width: ${size}px; height: ${size}px;` +
       'z-index: 2147483647; pointer-events: none; contain: strict;';
-    host.setAttribute('aria-hidden', 'true');
     const shadow = host.attachShadow({ mode: 'closed' });
     const { glass, rim, place } = makeGlass(doc, size);
     const canvas = doc.createElement('canvas');
     canvas.width = px;
     canvas.height = px;
     canvas.style.cssText = `position: absolute; inset: 0; display: block; width: ${size}px; height: ${size}px;`;
-    shadow.append(glass, rim, canvas);
+    // What you drag: the triangle only (clip-path also limits where it can be grabbed), so the page
+    // around it stays clickable. It takes pointers only while their hand waits.
+    const hit = doc.createElement('div');
+    hit.style.cssText =
+      'position: absolute; inset: 0; pointer-events: none; cursor: grab; touch-action: none; outline: none;' +
+      '-webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;' +
+      'clip-path: polygon(' + shapePoints().map(([x, y]) => (x * 100).toFixed(2) + '% ' + (y * 100).toFixed(2) + '%').join(', ') + ');';
+    hit.setAttribute('role', 'button');
+    hit.setAttribute('aria-label', 'drag your hand up to hand over the money');
+    shadow.append(glass, rim, canvas, hit);
     doc.documentElement.appendChild(host);
-    return { host, canvas, ctx: canvas.getContext('2d'), glass, rim, place };
+    return { host, canvas, ctx: canvas.getContext('2d'), glass, rim, place, hit };
   }
 
   const skip = (reason) => {
@@ -208,15 +237,48 @@
       return skip('could not load the frames from ' + baseURL() + ' (' + (e && e.message) + ')');
     }
     const { meta, blobs } = data;
+    const P = meta.parts;
+    if (!P) return skip('the frames are from an older render (no parts in anim.json)');
     const size = overlaySize(root.innerWidth);
-    const { host, canvas, ctx, glass, rim, place } = makeOverlay(doc, size, meta.size);
-    const bg = meta.bg || (meta.slide ? { motion: 'slide', ...meta.slide } : { motion: 'fade', in: [0, 0], out: [meta.duration, meta.duration] });
-    place(0, bg);
+    const { host, canvas, ctx, glass, rim, place, hit } = makeOverlay(doc, size, meta.size);
+    const bg = meta.bg;
+    const reduced = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const WAITING = P.arrive.start + P.arrive.count - 1; // their hand waiting, yours peeking
+    const span = meta.drag.span * size; // px of upward drag from peeking to the hand-off
 
     let stopped = false;
+    let given = false;
     let resolveDone;
     const done = new Promise((r) => (resolveDone = r));
+
+    // Decoded frames, the most recently used kept; only the latest frame asked for is drawn.
     const bitmaps = new Map();
+    const get = (i) => {
+      let b = bitmaps.get(i);
+      if (b) bitmaps.delete(i);
+      else b = root.createImageBitmap(blobs[i]).catch(() => null);
+      bitmaps.set(i, b);
+      while (bitmaps.size > KEEP_DECODED) {
+        const [j, old] = bitmaps.entries().next().value;
+        bitmaps.delete(j);
+        old.then((x) => x && x.close && x.close());
+      }
+      return b;
+    };
+    let wanted = -1;
+    const show = (i, tBg) => {
+      wanted = i;
+      return get(i).then((bmp) => {
+        if (stopped || !bmp || wanted !== i) return;
+        place(tBg, bg); // the glass moves in step with the hands drawn in the frame
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+      });
+    };
+    const prefetch = (from, n, part) => {
+      for (let k = from; k < from + n && k < part.start + part.count; k++) if (k >= part.start) get(k);
+    };
+
     const stop = () => {
       if (stopped) return;
       stopped = true;
@@ -224,70 +286,150 @@
       bitmaps.forEach((p) => p.then((b) => b && b.close && b.close()).catch(() => {}));
       bitmaps.clear();
       if (active && active.host === host) active = null;
-      resolveDone({ ok: true });
+      resolveDone({ ok: true, given });
     };
     active = { host, stop };
 
-    // Decode a few frames ahead; drop the ones already shown.
-    const get = (i) => {
-      if (!bitmaps.has(i)) bitmaps.set(i, root.createImageBitmap(blobs[i]).catch(() => null));
-      return bitmaps.get(i);
+    /* What's happening: arrive → wait ⇄ beckon; drag (you hold it) → settle (let go: on up, or back
+       down) → give → gone. Or, left alone: leave (arrive played backwards) → gone. */
+    let phase = 'arrive';
+    let since = 0; // when the phase started (rAF time)
+    let p = 0; // how far up your hand is
+    let settleTo = 0;
+    let nextAsk = 0; // when their hand asks again
+    let leaveAt = 0;
+    let grab = null; // { id, startY } while dragging
+
+    const setPhase = (name, now) => { phase = name; since = now; };
+    const toWait = (now) => {
+      setPhase('wait', now);
+      show(WAITING, meta.waitBg);
+      hit.style.pointerEvents = 'auto';
+      hit.tabIndex = 0;
+      prefetch(P.drag.start, 6, P.drag);
+      if (!reduced) prefetch(P.beckon.start, 6, P.beckon);
     };
-    const draw = async (i) => {
-      const bmp = await get(i);
-      if (stopped || !bmp) return;
-      place(i / meta.fps, bg); // the glass moves and fades in step with the hands drawn in the frame
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+    const toGive = (now) => {
+      given = true;
+      setPhase('give', now);
+      hit.style.pointerEvents = 'none';
+      hit.style.cursor = '';
+      if (reduced) {
+        // No motion: a still of the hand-off, then the overlay fades away.
+        show(meta.stillFrame, meta.waitBg);
+        root.setTimeout(() => fadeAll('0', 350), 1200);
+        root.setTimeout(stop, 1600);
+      } else prefetch(P.give.start, 8, P.give);
     };
+    const layers = [glass, rim, canvas];
+    const fadeAll = (o, ms) => layers.forEach((el) => {
+      el.style.transition = 'opacity ' + ms + 'ms ease-out';
+      el.style.opacity = o;
+    });
 
-    const reduced = root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // Safety net in case the tab stops giving us animation frames.
-    setTimeout(stop, (meta.duration + 3) * 1000);
-
-    if (reduced) {
-      // No motion: the hand-off moment as a still, fading in and out. Each layer fades on its own:
-      // opacity on a parent of the glass would stop it blurring the page.
-      const layers = [glass, rim, canvas];
-      const fade = (o, ms, curve) => layers.forEach((el) => {
-        el.style.transition = 'opacity ' + ms + 'ms ' + curve;
-        el.style.opacity = o;
-      });
-      layers.forEach((el) => { el.style.opacity = '0'; });
-      await draw(meta.stillFrame);
-      layers.forEach((el) => { el.style.opacity = '0'; }); // drawing placed the glass at full opacity
-      root.requestAnimationFrame(() => fade('1', 250, 'ease-out'));
-      setTimeout(() => fade('0', 350, 'ease-in'), 1350);
-      setTimeout(stop, 1750);
-      return done;
-    }
-
-    for (let i = 0; i < 6; i++) get(i);
-    await get(0);
-    let t0 = null;
-    let shown = -1;
     const tick = (now) => {
       if (stopped) return;
-      if (t0 === null) t0 = now;
-      const i = frameAt(now - t0, meta);
-      if (i < 0) return stop();
-      if (i !== shown) {
-        shown = i;
-        draw(i);
-        for (let k = 1; k <= 6 && i + k < meta.count; k++) get(i + k);
-        for (const j of bitmaps.keys()) {
-          if (j < i - 1) {
-            bitmaps.get(j).then((b) => b && b.close && b.close());
-            bitmaps.delete(j);
-          }
+      const ms = now - since;
+      if (phase === 'arrive') {
+        if (reduced) { toWait(now); nextAsk = Infinity; leaveAt = now + LEAVE_AFTER_MS; }
+        else {
+          const i = frameAt(ms, P.arrive, meta.fps);
+          if (i < 0) { toWait(now); nextAsk = now; leaveAt = now + LEAVE_AFTER_MS; }
+          else { show(i, P.arrive.t0 + (i - P.arrive.start) / meta.fps); prefetch(i + 1, 4, P.arrive); }
         }
+      }
+      if (phase === 'wait') {
+        if (now >= leaveAt) {
+          hit.style.pointerEvents = 'none';
+          if (reduced) { fadeAll('0', 350); root.setTimeout(stop, 400); setPhase('gone', now); }
+          else setPhase('leave', now);
+        } else if (now >= nextAsk) { setPhase('beckon', now); nextAsk = now + meta.ask.every * 1000; }
+      }
+      if (phase === 'beckon') {
+        const i = frameAt(ms, P.beckon, meta.fps);
+        if (i < 0) { setPhase('wait', now); show(WAITING, meta.waitBg); }
+        else { show(i, meta.waitBg); prefetch(i + 1, 4, P.beckon); }
+      }
+      if (phase === 'settle') {
+        const step = (SETTLE_PER_S * ms) / 1000;
+        since = now;
+        p = settleTo > p ? Math.min(settleTo, p + step) : Math.max(settleTo, p - step);
+        show(dragFrame(p, P.drag), meta.waitBg);
+        if (p === settleTo) {
+          if (p >= 1) toGive(now);
+          else { toWait(now); nextAsk = now + meta.ask.every * 1000; leaveAt = now + LEAVE_AFTER_MS; }
+        }
+      }
+      if (phase === 'give' && !reduced) {
+        const i = frameAt(ms, P.give, meta.fps);
+        if (i < 0) return stop();
+        show(i, P.give.t0 + (i - P.give.start) / meta.fps);
+        prefetch(i + 1, 6, P.give);
+      }
+      if (phase === 'leave') {
+        const back = P.arrive.count - 1 - Math.floor((ms / 1000) * meta.fps);
+        if (back < 0) return stop();
+        const i = P.arrive.start + back;
+        show(i, P.arrive.t0 + back / meta.fps);
+        prefetch(i - 4, 4, P.arrive);
       }
       root.requestAnimationFrame(tick);
     };
-    root.requestAnimationFrame(tick);
+
+    // Dragging: only up counts, and your hand only moves along its way to theirs.
+    const startDrag = (e) => {
+      if (grab || !['wait', 'beckon', 'settle'].includes(phase) || (e.button !== undefined && e.button !== 0)) return;
+      e.preventDefault();
+      grab = { id: e.pointerId, startY: e.clientY + p * span };
+      try { hit.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      hit.style.cursor = 'grabbing';
+      setPhase('drag', root.performance.now());
+      show(dragFrame(p, P.drag), meta.waitBg);
+      prefetch(P.drag.start, P.drag.count, P.drag);
+    };
+    const moveDrag = (e) => {
+      if (!grab || e.pointerId !== grab.id) return;
+      e.preventDefault();
+      p = dragProgress(grab.startY, e.clientY, span);
+      show(dragFrame(p, P.drag), meta.waitBg);
+      if (p >= 1) endDrag(e);
+    };
+    const endDrag = (e) => {
+      if (!grab || (e && e.pointerId !== grab.id)) return;
+      grab = null;
+      hit.style.cursor = 'grab';
+      settleTo = p >= GIVE_AT ? 1 : 0;
+      setPhase('settle', root.performance.now());
+    };
+    hit.addEventListener('pointerdown', startDrag);
+    hit.addEventListener('pointermove', moveDrag);
+    hit.addEventListener('pointerup', endDrag);
+    hit.addEventListener('pointercancel', endDrag);
+    hit.addEventListener('lostpointercapture', endDrag);
+    hit.addEventListener('keydown', (e) => {
+      if ((e.key === 'Enter' || e.key === ' ') && ['wait', 'beckon'].includes(phase)) {
+        e.preventDefault();
+        settleTo = 1;
+        setPhase('settle', root.performance.now());
+      }
+    });
+
+    if (reduced) {
+      // No motion: it fades in with their hand already waiting, and never beckons. Each layer fades
+      // on its own: opacity on a parent of the glass would stop it blurring the page.
+      layers.forEach((el) => { el.style.opacity = '0'; });
+      await show(WAITING, meta.waitBg);
+      layers.forEach((el) => { el.style.opacity = '0'; }); // drawing placed the glass at full opacity
+      root.requestAnimationFrame(() => fadeAll('1', 250));
+    } else {
+      place(P.arrive.t0, bg);
+      prefetch(P.arrive.start, 6, P.arrive);
+      await get(P.arrive.start);
+    }
+    root.requestAnimationFrame((now) => { since = now; tick(now); });
     return done;
   }
 
-  root.PurchaseHandsAnimation = { play, frameAt, overlaySize, SHAPE, shapePoints, slideDistance, slideAt, fadeAt, backgroundAt };
+  root.PurchaseHandsAnimation = { play, frameAt, dragProgress, dragFrame, GIVE_AT, overlaySize, SHAPE, shapePoints, slideDistance, slideAt, fadeAt, backgroundAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PurchaseHandsAnimation;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

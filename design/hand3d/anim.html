@@ -35,7 +35,7 @@
 <script type="module">
 import * as THREE from 'three';
 import { addLights, setupRenderer } from './cartoon.js';
-import { createAnim, MINT } from './anim.js';
+import { createAnim, MINT, ASK } from './anim.js';
 
 const params = new URLSearchParams(location.search);
 const S = Number(params.get('size') || 420);       // CSS px of the square overlay
@@ -48,7 +48,7 @@ const PX = Math.round(S * DPR);
 const BARE = params.has('bare');
 const PH = window.PurchaseHandsAnimation;
 // where the hand-off sits in the overlay (the triangle's centre is close by, see PH.SHAPE)
-const HANDOFF = { x: 0.6, y: 0.4 };
+const HANDOFF = { x: Number(params.get('hx') || 0.6), y: Number(params.get('hy') || 0.4) };
 const OUTLINE = PH.shapePoints();
 const SLIDE_DIST = PH.slideDistance(OUTLINE);
 const MOTION = params.get('motion') === 'fade' ? 'fade' : 'slide';
@@ -63,10 +63,11 @@ setupRenderer(gl);
 const scene = new THREE.Scene();
 // ?skin=yellow (default) | light | medium-light | medium | medium-dark | dark
 const anim = await createAnim(scene, { skin: params.get('skin') || undefined });
+if (params.get('peek')) ASK.peek = Number(params.get('peek')); // for trying out where your hand waits
 addLights(scene, { shadowBox: 0.3, target: anim.layout.noteCentre, renderer: gl });
 const cam = new THREE.PerspectiveCamera(26, 1, 0.05, 10);
 const ELEV = THREE.MathUtils.degToRad(Number(params.get('elev') || 45));
-const DIST = Number(params.get('dist') || 0.85);
+const DIST = Number(params.get('dist') || 1.05); // (was 0.85: the hands a little smaller, to leave room for dragging yours up)
 // frame the hands, not just the notes: a little towards their hand, which comes in from the far side
 const target = anim.layout.noteCentre.clone().add(new THREE.Vector3(0, -0.02, Number(params.get('tz') || -0.03)));
 cam.position.set(target.x, target.y + Math.sin(ELEV) * DIST, target.z + Math.cos(ELEV) * DIST);
@@ -80,8 +81,24 @@ out.width = PX; out.height = PX;
 out.style.width = S + 'px'; out.style.height = S + 'px';
 const ctx = out.getContext('2d');
 
-function draw(tSec, c2d = ctx) {
-  anim.at(tSec);
+// What to draw: a time in the hand-off (seconds), or { ask: { t, give, beckon } } for the
+// extension's version where their hand waits and asks for it (anim.ask in anim.js).
+function pose(s) {
+  if (typeof s === 'number') { anim.at(s); return s; }
+  anim.ask(s.ask);
+  return s.ask.t ?? ASK.arrive[1]; // the glass is in place while they wait
+}
+// "t0.3" arriving at 0.3 s, "g0.5" dragged halfway up, "b0.25" a quarter into a gimme, "0.9" the hand-off at 0.9 s
+const parseState = (tok) => {
+  const v = Number(tok.slice(1));
+  if (tok[0] === 't') return { ask: { t: v } };
+  if (tok[0] === 'g') return { ask: { give: v } };
+  if (tok[0] === 'b') return { ask: { beckon: v } };
+  return Number(tok) / 1000;
+};
+
+function draw(s, c2d = ctx) {
+  const tSec = pose(s);
   const { dx, dy, opacity } = PH.backgroundAt(tSec, { motion: MOTION, ...anim.bg }, SLIDE_DIST);
   c2d.clearRect(0, 0, PX, PX);
   if (dx >= SLIDE_DIST - 1e-6) return; // slid off the page
@@ -105,23 +122,56 @@ function draw(tSec, c2d = ctx) {
 
 window.A = { anim, draw, gl, scene, cam, PX, S };
 
-// Render every frame at `fps` and return them as data URLs (used by scripts/render-frames.mjs).
-window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9) => {
-  const n = Math.ceil(anim.duration * fps) + 1;
+// Where the notes' centre shows on screen (fractions of the overlay) for a state.
+const notesOnScreen = (s) => {
+  pose(s);
+  anim.notes.updateMatrixWorld(true);
+  const p = anim.layout.noteCentre.clone().applyMatrix4(anim.notes.matrixWorld).project(cam);
+  return { x: (p.x + 1) / 2, y: (1 - p.y) / 2 };
+};
+
+// Render every frame and return them as data URLs (used by scripts/render-frames.mjs), in parts the
+// extension plays as needed: arrive (their hand comes in, yours peeks in; its last frame is the
+// waiting one), beckon (one "gimme", played now and then while waiting), drag (your hand from
+// peeking to the hand-off, shown as you drag it up), give (the hand-off from there to the end).
+window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9, dragSteps = 24) => {
+  const states = { arrive: [], beckon: [], drag: [], give: [] };
+  const nA = Math.ceil(ASK.arrive[1] * fps);
+  for (let i = 0; i <= nA; i++) states.arrive.push({ ask: { t: Math.min(i / fps, ASK.arrive[1]) } });
+  const nB = Math.round(ASK.beckon * fps);
+  for (let i = 1; i < nB; i++) states.beckon.push({ ask: { beckon: i / nB } });
+  for (let i = 0; i < dragSteps; i++) states.drag.push({ ask: { give: i / (dragSteps - 1) } });
+  const nG = Math.ceil((anim.duration - anim.giveFrom) * fps);
+  for (let i = 0; i <= nG; i++) states.give.push(Math.min(anim.giveFrom + i / fps, anim.duration));
+
   const c = document.createElement('canvas');
   c.width = PX; c.height = PX;
   const c2 = c.getContext('2d');
-  const frames = [];
-  for (let i = 0; i < n; i++) {
-    draw(Math.min(i / fps, anim.duration), c2);
-    frames.push(c.toDataURL(type, quality));
+  const frames = [], parts = {};
+  for (const [name, list] of Object.entries(states)) {
+    parts[name] = { start: frames.length, count: list.length };
+    for (const s of list) {
+      draw(s, c2);
+      frames.push(c.toDataURL(type, quality));
+    }
   }
-  return { fps, size: PX, count: n, duration: anim.duration, still: anim.still, bg: { motion: MOTION, ...anim.bg }, frames };
+  parts.arrive.t0 = 0;
+  parts.give.t0 = anim.giveFrom;
+  const from = notesOnScreen({ ask: { give: 0 } }), to = notesOnScreen({ ask: { give: 1 } });
+  return {
+    fps, size: PX, count: frames.length, frames, parts,
+    bg: { motion: MOTION, ...anim.bg }, waitBg: ASK.arrive[1],
+    ask: { every: ASK.every },
+    // how far up (fraction of the overlay) your hand travels from peeking to the hand-off, and
+    // where the notes sit while peeking
+    drag: { span: +(from.y - to.y).toFixed(4), from: { x: +from.x.toFixed(4), y: +from.y.toFixed(4) } },
+    still: parts.give.start + Math.round((anim.still - anim.giveFrom) * fps),
+  };
 };
 
 const scrub = document.getElementById('scrub');
 const tl = document.getElementById('tl');
-const show = (ms) => { draw(ms / 1000); tl.textContent = Math.round(ms) + ' ms'; scrub.value = ms; };
+const show = (ms) => { draw(params.get('state') ? parseState(params.get('state')) : ms / 1000); tl.textContent = Math.round(ms) + ' ms'; scrub.value = ms; };
 scrub.oninput = () => show(Number(scrub.value));
 document.getElementById('play').onclick = () => {
   const t0 = performance.now();
@@ -137,14 +187,15 @@ show(t ? Number(t) : 1450);
 
 // ?strip=ms,ms,... renders a row of stills.
 if (params.get('strip')) {
-  for (const ms of params.get('strip').split(',').map(Number)) {
+  for (const tok of params.get('strip').split(',')) {
+    const ms = tok;
     const c = document.createElement('canvas');
     c.width = PX; c.height = PX;
     c.style.width = Math.round(S / 2) + 'px'; c.style.height = Math.round(S / 2) + 'px';
-    draw(ms / 1000, c.getContext('2d'));
+    draw(parseState(tok), c.getContext('2d'));
     const f = document.createElement('figure');
     const cap = document.createElement('figcaption');
-    cap.textContent = ms + ' ms';
+    cap.textContent = /^[0-9]/.test(tok) ? tok + ' ms' : tok;
     f.append(c, cap);
     document.getElementById('strip').append(f);
   }

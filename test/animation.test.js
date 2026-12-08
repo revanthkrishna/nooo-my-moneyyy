@@ -10,9 +10,22 @@ const A = require('../src/animation.js');
 const meta = JSON.parse(fs.readFileSync(path.join(root, 'src/anim/anim.json'), 'utf8'));
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
 
-test('the animation lasts at most 3 seconds', () => {
-  assert.ok(meta.duration <= 3, `duration ${meta.duration}s`);
-  assert.ok(meta.count / meta.fps <= 3.05);
+const P = meta.parts;
+
+test('the frames come in parts that follow on from each other and cover every frame', () => {
+  let next = 0;
+  for (const name of ['arrive', 'beckon', 'drag', 'give']) {
+    assert.ok(P[name], name);
+    assert.strictEqual(P[name].start, next, name + ' starts where the last part ended');
+    assert.ok(P[name].count > 1, name);
+    next += P[name].count;
+  }
+  assert.strictEqual(next, meta.count);
+});
+
+test('the timed parts are short: arriving, one gimme, and the hand-off each under 2 seconds', () => {
+  for (const name of ['arrive', 'beckon', 'give']) assert.ok(P[name].count / meta.fps <= 2, name);
+  assert.ok(meta.ask.every >= P.beckon.count / meta.fps, 'it asks again only after the last gimme ends');
 });
 
 test('every frame listed in anim.json exists and is a WebP', () => {
@@ -21,14 +34,25 @@ test('every frame listed in anim.json exists and is a WebP', () => {
     const head = fs.readFileSync(f).subarray(0, 12).toString('latin1');
     assert.ok(head.startsWith('RIFF') && head.endsWith('WEBP'), `${f} is not WebP`);
   }
-  assert.ok(meta.stillFrame >= 0 && meta.stillFrame < meta.count);
+  assert.ok(meta.stillFrame >= P.give.start && meta.stillFrame < P.give.start + P.give.count, 'the still is from the hand-off');
 });
 
-test('frameAt walks through the frames in time and ends', () => {
-  assert.strictEqual(A.frameAt(0, meta), 0);
-  assert.strictEqual(A.frameAt(1000, meta), meta.fps);
-  assert.strictEqual(A.frameAt((meta.count - 0.5) / meta.fps * 1000, meta), meta.count - 1);
-  assert.strictEqual(A.frameAt((meta.count / meta.fps) * 1000 + 1, meta), -1);
+test('frameAt walks through a part in time and ends', () => {
+  assert.strictEqual(A.frameAt(0, P.give, meta.fps), P.give.start);
+  assert.strictEqual(A.frameAt(1000 / meta.fps + 1, P.give, meta.fps), P.give.start + 1);
+  assert.strictEqual(A.frameAt(((P.give.count - 0.5) / meta.fps) * 1000, P.give, meta.fps), P.give.start + P.give.count - 1);
+  assert.strictEqual(A.frameAt((P.give.count / meta.fps) * 1000 + 1, P.give, meta.fps), -1);
+});
+
+test('dragging: only up counts, and the hand stops at theirs', () => {
+  assert.strictEqual(A.dragProgress(500, 500, 80), 0);
+  assert.strictEqual(A.dragProgress(500, 540, 80), 0, 'dragging down does nothing');
+  assert.strictEqual(A.dragProgress(500, 460, 80), 0.5);
+  assert.strictEqual(A.dragProgress(500, 300, 80), 1);
+  assert.strictEqual(A.dragFrame(0, P.drag), P.drag.start);
+  assert.strictEqual(A.dragFrame(1, P.drag), P.drag.start + P.drag.count - 1);
+  assert.ok(A.GIVE_AT > 0 && A.GIVE_AT < 1);
+  assert.ok(meta.drag.span > 0.1 && meta.drag.span < 0.6, 'a drag of a sensible length');
 });
 
 test('overlay size stays within limits', () => {
@@ -72,7 +96,7 @@ test('the triangle fills the top-right corner, peeks past the top and right edge
 
 test('anim.json says how the triangle comes and goes', () => {
   assert.ok(meta.bg && ['fade', 'slide'].includes(meta.bg.motion), 'bg.motion');
-  assert.ok(meta.bg.in[1] <= meta.bg.out[0] && meta.bg.out[1] <= meta.duration);
+  for (const t of [meta.waitBg, P.give.t0]) assert.ok(meta.bg.in[1] <= t && t <= meta.bg.out[0], "the glass is in place while waiting and as the hand-off starts");
 });
 
 test('fading: invisible at both ends, fully there in between, never moving', () => {
@@ -81,7 +105,7 @@ test('fading: invisible at both ends, fully there in between, never moving', () 
   assert.strictEqual(at(bg.in[0]).opacity, 0);
   assert.strictEqual(at((bg.in[1] + bg.out[0]) / 2).opacity, 1);
   assert.strictEqual(at(bg.out[1]).opacity, 0);
-  for (let t = 0; t <= meta.duration; t += 0.02) {
+  for (let t = 0; t <= meta.bg.out[1]; t += 0.02) {
     const { dx, dy, opacity } = at(t);
     assert.ok(dx === 0 && dy === 0 && opacity >= 0 && opacity <= 1, `at ${t}`);
   }
@@ -95,7 +119,7 @@ test('sliding: in and out along the diagonal, off the page at both ends', () => 
   assert.deepStrictEqual(at(bg.in[0]), { dx: d, dy: -d, opacity: 1 });
   assert.strictEqual(at((bg.in[1] + bg.out[0]) / 2).dx, 0);
   assert.deepStrictEqual(at(bg.out[1]), { dx: d, dy: -d, opacity: 1 });
-  for (let t = 0; t <= meta.duration; t += 0.02) {
+  for (let t = 0; t <= meta.bg.out[1]; t += 0.02) {
     const { dx, dy } = at(t);
     assert.ok(Math.abs(dx + dy) < 1e-9 && dx >= 0 && dx <= d, `diagonal at ${t}`);
   }

@@ -1,8 +1,12 @@
 # nooo... my moneyyy
 
-A Chrome extension that plays a short animation when you're about to pay online: as you reach a store's checkout, once per checkout.
+A Chrome extension that asks you to hand over the money when you're about to pay online: as you reach a store's checkout, once per checkout. You give it by dragging your hand up.
 
-A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind it) slides in diagonally from the top-right corner, one rounded corner pointing down and a little to the right, its top and right running just off the page. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits; your hand comes straight up holding three notes upright at their bottom centre (thumb on the front, fingers curled behind) and brings them into it; their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb and draw your hand away, your fingers relaxing open as it goes; they lift away with the notes; the triangle slides back out to the corner, all in about 1.6 seconds. The hands are emoji-yellow cartoon hands built in code (`design/hand3d/cartoon.js`): smooth, even fingers with joints that only bend the way a real hand's do, soft light, and warm orange in the creases and towards the edges.
+A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind it) slides in diagonally from the top-right corner, one rounded corner pointing down and a little to the right, its top and right running just off the page. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits, and your hand peeks in at the bottom holding three notes upright at their bottom centre (thumb on the front, fingers curled behind). Their hand asks for it with a "gimme" curl of its fingers, once as it arrives and then every 3 seconds.
+
+**You give it by dragging your hand up** to theirs: any upward drag on the triangle moves it, and only along its way up (sideways and downward movement do nothing). Let go past about a third of the way and it goes the rest of the way; let go earlier and it drops back to wait. With the keyboard, Tab to it and press Enter or Space. Then their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb and draw your hand away, your fingers relaxing open as it goes; they lift away with the notes; the triangle slides back out to the corner. Left untouched for 30 seconds, it leaves by itself. Only the triangle takes the pointer: the rest of the page stays clickable.
+
+The hands are emoji-yellow cartoon hands built in code (`design/hand3d/cartoon.js`): smooth, even fingers with joints that only bend the way a real hand's do, soft light, and warm orange in the creases and towards the edges.
 
 ## Try it
 
@@ -30,7 +34,7 @@ Chrome has no built-in "about to pay" event, so the extension looks for clues. *
 
 **Once per checkout.** Moving between shipping, payment and review, reloading, going back to the cart, or a detour to PayPal or the bank's card check is all the same checkout: it doesn't play again. Leaving the checkout for an ordinary page of the store (the order confirmation, a product, the home page) ends it, so the next checkout plays again, and so does every checkout on another store. A new Shopify or Amazon checkout id is a new checkout too. Each tab keeps its own checkout in progress.
 
-**When you can see it.** It waits until the page has content, and if the checkout opened in a background tab, until you switch to that tab.
+**When you can see it.** It waits until the page has content, and if the checkout opened in a background tab, until you switch to that tab. It then waits for you to drag your hand up (or leaves after 30 seconds untouched). With reduced motion it fades in, doesn't beckon, and shows a still of the hand-off once you give.
 
 All detection runs locally. Nothing is sent anywhere, and nothing on the page is changed.
 
@@ -72,8 +76,8 @@ The extension used to play on order confirmations instead. That code is still th
 | `src/background.js` | Service worker. Keeps each tab's checkout in progress, decides when to play, keeps history |
 | `src/page-hook.js` | Runs in the page's own JS world. Notices the payment sheet opening (and, after-purchase only, `dataLayer` and `Shopify.checkout`) |
 | `src/content.js` | Watches for card fields, relays page-hook signals, plays the animation once the page is showing |
-| `src/animation.js` | Plays the pre-rendered frames on a canvas in a closed shadow root. Never blocks clicks; with reduced motion it shows one still |
-| `src/anim/` | The rendered animation: `frames/000.webp` … (24 fps, 640 px) and `anim.json`. Generated, don't edit by hand |
+| `src/animation.js` | Plays the pre-rendered frames on a canvas in a closed shadow root: arrive, beckon every few seconds, follow your drag, then the hand-off. Only the triangle takes the pointer; with reduced motion it fades and shows stills |
+| `src/anim/` | The rendered animation: `frames/000.webp` … (24 fps, 640 px) and `anim.json`, in parts (arrive, beckon, drag, give). Generated, don't edit by hand |
 | `design/hand3d/` | The animation's source: a 3D scene rendered in ink style. `rig.js` (posable hand), `anim.js` (poses, layout, timing, collision check), `ink.js` (outline + inner lines), `anim.html` (scrub it) |
 | `assets/hands/` | The 3D hand model (WebXR generic hand, MIT licence) |
 | `scripts/render-frames.mjs` | Renders `design/hand3d/anim.html` into `src/anim/` with your local Chrome (`npm run render`) |
@@ -94,7 +98,7 @@ After editing, click the reload icon on the extension's card in `chrome://extens
 
 The animation is a small 3D scene (two right hands, three notes, a 45° camera) drawn as white fills with black ink lines. The extension doesn't run 3D: it plays frames rendered ahead of time, which keeps it light on every site.
 
-1. Start the test server (`npm run serve`) and open <http://127.0.0.1:8787/design/hand3d/anim.html>. Scrub with the slider, or add `?strip=300,900,1450` for a row of stills.
+1. Start the test server (`npm run serve`) and open <http://127.0.0.1:8787/design/hand3d/anim.html>. Scrub the hand-off with the slider, or add `?strip=300,900,1450` for a row of stills. The waiting part has its own states in the strip: `t0.3` arriving at 0.3 s, `g0.5` your hand dragged halfway up, `b0.25` a quarter into a gimme (e.g. `?strip=t0.3,g0,b0.25,g1`).
 2. Change poses, timing or layout in `design/hand3d/anim.js`. In the page's console, `A.anim.overlaps(t)` lists any part of a hand that sinks into the notes at time `t` (it should always be empty).
 3. Run `npm run render` to write new frames to `src/anim/`, then reload the extension.
 
