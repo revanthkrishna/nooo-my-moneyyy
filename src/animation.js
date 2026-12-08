@@ -24,7 +24,7 @@
   const HINT_FONT = 'nooo-my-moneyyy-mulish'; // Mulish (SIL OFL), only the letters of the hint
   const HINT_FONT_FILE = 'assets/fonts/mulish-700-drag-to-give.woff2';
   const HINT_TEXT = 'drag\nto\ngive';
-  const HINT_RISE_MS = 2200; // one showing of the hint: fade in, drift up, fade out
+  const HINT_RISE_MS = 2200; // one showing of the hint: fade in, hold still, then drift up as it fades
   const HINT_PAUSE_MS = 3000; // and the gap before the next
   const GIVE_AT = 0.35; // let go past this much of the way up and it goes the rest of the way
   const SETTLE_PER_S = 3; // how fast your hand finishes the way up, or drops back, after you let go
@@ -276,13 +276,19 @@
       `font: 700 ${px}px/1.08 '${HINT_FONT}', system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: 0.01em;` +
       'text-shadow: 0 1px 2px rgba(20, 24, 32, 0.45); opacity: 0; will-change: transform, opacity;';
     box.appendChild(text);
-    const at = (k, opacity, offset) => ({ offset, opacity, transform: `translateY(${(k * px).toFixed(1)}px)` });
+    const at = (k, opacity, offset, easing = 'linear') => ({ offset, opacity, easing, transform: `translateY(${(k * px).toFixed(1)}px)` });
     return {
       el: box,
-      // fades in a little low, drifts up at an even, gentle pace, and fades out a little high
+      // like "swipe up to open" on a phone's lock screen: fades in where it sits, holds still for
+      // a second, then drifts up as it fades away
       rise: () => {
         if (typeof text.animate !== 'function') { text.style.opacity = '1'; return; }
-        text.animate([at(0.6, 0, 0), at(0.25, 1, 0.25), at(-0.25, 1, 0.7), at(-0.6, 0, 1)], { duration: HINT_RISE_MS, easing: 'linear' });
+        text.animate([
+          at(0, 0, 0, 'ease-out'), // 0.4 s: fade in, in place
+          at(0, 1, 0.18), // 1 s: still
+          at(0, 1, 0.64, 'ease-in'), // 0.8 s: up and away, gathering pace
+          at(-0.8, 0, 1),
+        ], { duration: HINT_RISE_MS });
       },
       still: () => { text.style.opacity = '1'; }, // reduced motion: just there
       stop: () => { box.style.opacity = '0'; },
