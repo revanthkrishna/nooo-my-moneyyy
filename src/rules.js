@@ -1,13 +1,179 @@
 /*
- * Purchase detection rules.
+ * Detection rules.
  *
  * Shared by the background service worker (via importScripts), the content
  * script (listed before it in the manifest) and the Node tests (via require).
  * Everything here is pure: it takes URLs / text / request bodies and returns
- * "signals". isPurchase() decides whether a page's signals add up to a purchase.
+ * "signals". trigger() decides whether a page's signals should play the animation.
+ *
+ * The animation plays BEFORE the money goes: when you reach a store's checkout,
+ * or a card number field or payment sheet shows up. The old after-purchase rules
+ * (order confirmations) are kept below but switched off in TRIGGERS.
  */
 (function (root) {
   'use strict';
+
+  const TRIGGERS = {
+    beforePurchase: true, // checkout pages, card fields, payment sheets
+    afterPurchase: false, // order confirmations (off: by then it's too late to say "nooo")
+  };
+
+  /* ---------- Before the purchase ---------- */
+
+  // Any one of these starts a checkout, which plays the animation once (see nextCheckout).
+  const CHECKOUT = [
+    'checkout_page', // the URL is a checkout step of a known store, platform or a plain /checkout
+    'payment_field', // a card number field (or a payment provider's card frame) is on screen
+    'payment_sheet', // the page opened the browser's payment sheet (Google Pay, Apple Pay …)
+  ];
+
+  // Checkout steps of the big stores (host, path; `not` rules out a confirmation on the same path).
+  // Only patterns with a source (README, "Checkout pages"); stores not listed here are still caught by
+  // the plain /checkout rule below or by their card fields.
+  const STORE_CHECKOUTS = [
+    { name: 'Amazon', host: /(^|\.)amazon\.[a-z.]+$/, path: /^\/(?:-\/[a-z_-]+\/)?gp\/buy\/(?!thankyou)/i },
+    { name: 'Amazon', host: /(^|\.)amazon\.[a-z.]+$/, path: /^\/checkout\/p\//i },
+    { name: 'eBay', host: /^pay\.ebay\.[a-z.]+$/, path: /^\/r?g?xo\b/i, not: /[?&]action=success/i },
+    { name: 'Walmart', host: /(^|\.)walmart\.com$/, path: /^\/checkout(?:\/|$)/i },
+    { name: 'Target', host: /(^|\.)target\.com$/, path: /^\/co-(?!cart|thankyou)[a-z]/i },
+    { name: 'Best Buy', host: /(^|\.)bestbuy\.com$/, path: /^\/checkout\/r\//i },
+    { name: 'Costco', host: /(^|\.)costco\.com$/, path: /(?:CheckoutReviewDisplayView|BillingPaymentDisplayView|OrderBillingView|PaymentMethodDisplayView|CostcoOrderReview)/i },
+    { name: 'Home Depot', host: /(^|\.)homedepot\.com$/, path: /^\/(?:my)?checkout/i },
+    { name: 'Wayfair', host: /(^|\.)wayfair\.com$/, path: /^\/v\/checkout\/(?!basket)/i },
+    { name: "Kohl's", host: /(^|\.)kohls\.com$/, path: /^\/checkout\/(?!shopping_cart)/i },
+    { name: 'Chewy', host: /(^|\.)chewy\.com$/, path: /^\/app\/checkout/i },
+  ];
+
+  // Store platforms that thousands of smaller shops run on.
+  const PLATFORM_CHECKOUTS = [
+    { name: 'Shopify', host: /./, path: /\/checkouts\/(?:[a-z]{1,3}\/)?[^/]+/i },
+    { name: 'Shopify', host: /(^|\.)checkout\.shopify\.com$/, path: /./ },
+    { name: 'Stripe Checkout', host: /^(checkout|buy)\.stripe\.com$/, path: /\/(?:c\/)?pay\/|\/[a-z0-9_]+/i },
+  ];
+
+  // Any other site: a path segment that is exactly "checkout" (WooCommerce, BigCommerce, Magento and
+  // most custom stores), e.g. /checkout, /checkout/, /checkout/shipping, /en/checkout, /checkout.php.
+  const GENERIC_CHECKOUT = /\/checkouts?(?:\/|\.(?:html?|php|aspx?|jsp)(?:$|[?#])|$)/i;
+  // … but not these, which share the word: carts and confirmations.
+  const NOT_CHECKOUT = /\/checkout\/(?:cart|basket|bag)\b|order-received|thank[-_]?you|confirm(?:ation|ed)?\b|success|complete/i;
+
+  // Payment providers' card-number frames (the card fields live in a frame from the provider's site).
+  const PAYMENT_FRAMES = [
+    { name: 'Stripe', re: /^https:\/\/js\.stripe\.com\/v3\/elements-inner-(?:card|payment)/i },
+    { name: 'Shopify', re: /^https:\/\/checkout\.(?:pci\.)?shopifycs\.com\//i },
+    { name: 'Braintree', re: /^https:\/\/assets\.braintreegateway\.com\/web\/[^?#]*hosted-fields/i },
+    { name: 'Adyen', re: /^https:\/\/checkoutshopper-[a-z0-9-]+\.adyen\.com\/[^?#]*securedfields/i },
+    { name: 'PayPal', re: /^https:\/\/(?:www\.)?paypal\.com\/smart\/card-fields/i },
+    { name: 'CyberSource', re: /^https:\/\/flex\.cybersource\.com\/microform/i },
+    { name: 'Checkout.com', re: /^https:\/\/(?:[a-z0-9-]+\.)?frames\.checkout\.com\//i },
+  ];
+
+  // A card number field in the page itself: autocomplete hints first, then common names.
+  const CARD_AUTOCOMPLETE = /\bcc-(?:number|csc|exp)\b/i;
+  const CARD_NAME = /(?:^|[^a-z])(?:cc|card|credit[-_ ]?card)[-_ .]?(?:num(?:ber)?|no)(?:$|[^a-z])|cardnumber|ccnumber|creditcardnumber/i;
+  const CARD_PLACEHOLDER = /\b\d{4}\s\d{4}\s\d{4}\s\d{4}\b|card number/i;
+
+  function findStoreCheckout(u) {
+    const list = [...STORE_CHECKOUTS, ...PLATFORM_CHECKOUTS];
+    return list.find((s) => s.host.test(u.hostname) && s.path.test(u.pathname) && !(s.not && s.not.test(u.href)));
+  }
+
+  /** Is this URL a checkout step (not a cart, not a confirmation)? Returns a `checkout_page` signal or []. */
+  function checkoutSignals(url) {
+    const u = parseUrl(url);
+    if (!u || !/^https?:$/.test(u.protocol)) return [];
+    if (urlSignals(url).length || NOT_CHECKOUT.test(u.pathname) || isCartPage(url)) return []; // a confirmation or cart
+    const store = findStoreCheckout(u);
+    if (store) return [{ type: 'checkout_page', detail: store.name }];
+    if (GENERIC_CHECKOUT.test(u.pathname)) return [{ type: 'checkout_page', detail: 'checkout URL' }];
+    return [];
+  }
+
+  /** Is this frame src a payment provider's card field? Returns the provider's name or null. */
+  function paymentFrame(src) {
+    const p = PAYMENT_FRAMES.find((f) => f.re.test(String(src || '')));
+    return p ? p.name : null;
+  }
+
+  /** Does this input look like a card number field? Takes plain attribute strings (no values). */
+  function isCardField(attrs) {
+    const a = attrs || {};
+    if (CARD_AUTOCOMPLETE.test(a.autocomplete || '')) return true;
+    if (CARD_NAME.test(a.name || '') || CARD_NAME.test(a.id || '')) return true;
+    return CARD_PLACEHOLDER.test(a.placeholder || '') || CARD_PLACEHOLDER.test(a.label || '');
+  }
+
+  function isCheckout(signals) {
+    return signals.some((s) => CHECKOUT.includes(s.type));
+  }
+
+  /** The site a checkout belongs to: secure1.store.apple.com → apple.com, shop.co.uk stays shop.co.uk. */
+  function siteKey(url) {
+    const u = parseUrl(url);
+    if (!u || !/^https?:$/.test(u.protocol)) return '';
+    if (/^[\d.]+$|^\[|^localhost$/.test(u.hostname)) return u.host; // an IP address or this machine: as is
+    const labels = u.hostname.replace(/^www\./, '').split('.');
+    if (labels.length <= 2) return labels.join('.');
+    const sld = labels[labels.length - 2];
+    const keep = (/^(?:co|com|org|net|ac|gov|edu|ne|or)$/.test(sld) && labels[labels.length - 1].length === 2) ||
+      /^(?:myshopify|shopifypreview)$/.test(sld) ? 3 : 2;
+    return labels.slice(-keep).join('.');
+  }
+
+  // Cart pages sit between checkout steps (back to the cart to change a quantity): they neither start
+  // nor end a checkout.
+  const CART_PAGE = /\/(?:cart|basket|bag|my-?bag|shopping[-_]?(?:cart|bag)|viewcart)(?:\/|\.|$)|\/mycart\b|\/sc\/view\b|\/gp\/(?:cart|aw\/c)\b|checkoutcart(?:display)?view|\/co-cart\b/i;
+
+  function isCartPage(url) {
+    const u = parseUrl(url);
+    return !!u && CART_PAGE.test(u.pathname);
+  }
+
+  /** A checkout's own id, where the URL carries one (Shopify's token, Amazon's purchase id). */
+  function checkoutId(url) {
+    const u = parseUrl(url);
+    if (!u) return null;
+    const shopify = u.pathname.match(/\/checkouts\/(?:[a-z]{1,3}\/)?([A-Za-z0-9_-]{8,})/);
+    if (shopify) return 'shopify:' + shopify[1];
+    const amazon = u.pathname.match(/\/checkout\/p\/(p-[0-9-]+)/) || [null, u.searchParams.get('purchaseId')];
+    if (amazon[1] && /amazon\./.test(u.hostname)) return 'amazon:' + amazon[1];
+    return null;
+  }
+
+  /*
+   * One checkout plays once. Per tab, `state` remembers the checkout in progress:
+   *   { site, id, pageUrl, pageCheckout, ended }
+   * - Moving between checkout steps, reloading, going back to the cart, or a detour to another
+   *   site (PayPal, the bank's card check) keeps the same checkout: no replay.
+   * - Leaving it for an ordinary page of the same store (the order confirmation, a product,
+   *   the home page) ends it, so the next checkout plays again. So does a new checkout id.
+   */
+
+  /** The tab moved to `url`. Closes out the page it was on. */
+  function checkoutOnPage(state, url) {
+    if (!state) return null;
+    const left = state.pageUrl;
+    const plain = left && siteKey(left) === state.site && !state.pageCheckout && !isCartPage(left);
+    return {
+      ...state,
+      ended: state.ended || plain,
+      pageUrl: url,
+      pageCheckout: checkoutSignals(url).length > 0,
+    };
+  }
+
+  /** A checkout signal on `url`. Returns the new state and whether this is a new checkout (play). */
+  function checkoutOnSignal(state, url) {
+    const site = siteKey(url);
+    const id = checkoutId(url);
+    const same = !!state && !state.ended && state.site === site && !(id && state.id && id !== state.id);
+    return {
+      play: !same,
+      state: { site, id: id || (same ? state.id : null), pageUrl: url, pageCheckout: true, ended: false },
+    };
+  }
+
+  /* ---------- After the purchase (off; see TRIGGERS) ---------- */
 
   // The rule: a purchase is ANY one strong signal, or ALL of the weak ones.
   //
@@ -228,6 +394,17 @@
   }
 
   const api = {
+    TRIGGERS,
+    CHECKOUT,
+    checkoutSignals,
+    paymentFrame,
+    isCardField,
+    isCheckout,
+    siteKey,
+    isCartPage,
+    checkoutId,
+    checkoutOnPage,
+    checkoutOnSignal,
     STRONG,
     WEAK,
     ANALYTICS_URL_FILTERS,

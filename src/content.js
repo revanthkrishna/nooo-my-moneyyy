@@ -1,8 +1,11 @@
 /*
  * Content script (isolated world, top frame only).
- *  - Relays purchase signals found by page-hook.js in the page's own world.
- *  - Scans the visible page text for confirmation phrases and order numbers.
- *  - Plays the animation when the background worker says so.
+ *  - Watches for a card number field coming on screen (an input, or a payment provider's card frame).
+ *    Only the fields' attributes are looked at, never what's typed in them.
+ *  - Relays signals found by page-hook.js in the page's own world (payment sheet opening, and the
+ *    after-purchase analytics signals when that trigger is on).
+ *  - Scans the visible page text for confirmation phrases and order numbers (after-purchase only).
+ *  - Plays the animation when the background worker says so, once the page is showing.
  */
 (function () {
   'use strict';
@@ -14,8 +17,8 @@
   globalThis.__purchaseHandsContent = { alive: () => !!(globalThis.chrome && chrome.runtime && chrome.runtime.id) };
 
   const TAG = '__purchaseHands';
-  const PAGE_SIGNAL_TYPES = ['analytics_purchase', 'shopify_checkout'];
   const R = globalThis.PurchaseHandsRules;
+  const PAGE_SIGNAL_TYPES = ['payment_sheet', ...(R.TRIGGERS.afterPurchase ? ['analytics_purchase', 'shopify_checkout'] : [])];
   const sent = new Set();
 
   function log(...args) {
@@ -56,23 +59,103 @@
 
   // Confirmation pages often render late (SPAs), so look a couple of times.
   function scheduleScans() {
+    if (!R.TRIGGERS.afterPurchase) return;
     setTimeout(scanText, 1200);
     setTimeout(scanText, 4000);
   }
 
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', scheduleScans, { once: true });
-  } else {
+  // --- Card fields: checked when the page changes, at most every 700 ms, until one is found ---
+  let cardFound = false;
+  let cardTimer = null;
+
+  function visible(el) {
+    if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 2 && r.height > 2;
+  }
+
+  function labelOf(el) {
+    const id = el.id && document.querySelector('label[for="' + CSS.escape(el.id) + '"]');
+    return (el.getAttribute('aria-label') || '') + ' ' + (id ? id.textContent : '');
+  }
+
+  function findCardField() {
+    for (const f of document.querySelectorAll('iframe[src]')) {
+      const name = R.paymentFrame(f.src);
+      if (name && visible(f)) return name + ' card field';
+    }
+    for (const el of document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button])')) {
+      const attrs = { autocomplete: el.getAttribute('autocomplete'), name: el.name, id: el.id, placeholder: el.placeholder, label: labelOf(el) };
+      if (R.isCardField(attrs) && visible(el)) return 'card number field';
+    }
+    return null;
+  }
+
+  function checkCardFields() {
+    cardTimer = null;
+    if (cardFound || !document.body) return;
+    const found = findCardField();
+    if (!found) return;
+    cardFound = true;
+    send({ type: 'payment_field', detail: found });
+  }
+
+  function soonCheckCardFields() {
+    if (!cardFound && !cardTimer) cardTimer = setTimeout(checkCardFields, 700);
+  }
+
+  function watchCardFields() {
+    if (!R.TRIGGERS.beforePurchase) return;
+    soonCheckCardFields();
+    new MutationObserver(soonCheckCardFields).observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class', 'style', 'hidden', 'src'],
+    });
+    window.addEventListener('load', soonCheckCardFields, { once: true });
+  }
+
+  function onReady() {
     scheduleScans();
+    watchCardFields();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', onReady, { once: true });
+  } else {
+    onReady();
+  }
+
+  // --- Playing: wait until the page has content and the tab is the one being looked at ---
+  let playing = false;
+
+  function playWhenShowing() {
+    if (playing) return;
+    playing = true;
+    const go = () => {
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', go, { once: true });
+        return;
+      }
+      if (document.visibilityState !== 'visible') {
+        document.addEventListener('visibilitychange', go, { once: true });
+        return;
+      }
+      Promise.resolve(globalThis.PurchaseHandsAnimation.play()).finally(() => (playing = false));
+    };
+    go();
   }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (!msg) return;
     if (msg.type === 'celebrate') {
-      globalThis.PurchaseHandsAnimation.play(msg);
+      playWhenShowing();
       sendResponse({ ok: true });
     } else if (msg.type === 'rescan') {
       // Single-page app changed its URL; look at the new "page".
+      cardFound = false;
+      soonCheckCardFields();
       scheduleScans();
       sendResponse({ ok: true });
     }

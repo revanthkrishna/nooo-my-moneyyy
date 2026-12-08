@@ -14,17 +14,26 @@
   <h1>nooo... my moneyyy test pages</h1>
   <p>Load the extension unpacked, serve this repo with <code>npm run serve</code>, then open these pages.</p>
 
-  <h2>Should play the animation</h2>
+  <h2>A checkout in a test store</h2>
+  <p>It plays once per checkout, before you pay. Walk through it:</p>
+  <ol>
+    <li><a href="store/index.html">Product page</a>: no animation.</li>
+    <li><a href="store/cart.html">Cart</a>: no animation.</li>
+    <li><a href="store/checkout/shipping.html">Checkout: shipping</a>: <strong>plays</strong> (a new checkout).</li>
+    <li>Payment (card field), back to the cart, review: no animation, it's the same checkout.</li>
+    <li>Thank-you page: no animation. The checkout is over, so <a href="store/checkout/shipping.html">checking out again</a> <strong>plays</strong> again.</li>
+  </ol>
+  <p>Other ways a checkout starts:</p>
   <ul>
-    <li><a href="ga4-purchase.html">GA4 purchase event</a>: the page pushes a <code>purchase</code> event to <code>dataLayer</code> ($42.99).</li>
-    <li><a href="checkouts/c/test123/thank-you.html">Shopify-style thank-you page</a>: matches the Shopify URL and sets <code>Shopify.checkout</code> (€249).</li>
-    <li><a href="order-confirmation.html">Generic confirmation page</a>: matches only on the URL keyword, the "Thank you for your order" text and the order number (no amount, so 1 bill).</li>
+    <li><a href="store/pay-later.html">Card field appears later</a> on a page whose URL isn't a checkout: <strong>plays</strong> after 2 seconds.</li>
+    <li><a href="store/express.html">Buy with Google Pay</a> on a product page: <strong>plays</strong> when the payment sheet opens.</li>
   </ul>
 
   <h2>Should NOT play</h2>
   <ul>
-    <li><a href="thank-you-newsletter.html">Newsletter "thank you" page</a>: URL keyword only.</li>
-    <li><a href="product.html">Product page</a>: mentions orders but isn't a confirmation.</li>
+    <li><a href="product.html">Product page</a>: mentions orders but isn't a checkout.</li>
+    <li><a href="thank-you-newsletter.html">Newsletter "thank you" page</a>.</li>
+    <li>Order confirmations (the after-purchase trigger is off): <a href="ga4-purchase.html">GA4 purchase event</a>, <a href="checkouts/c/test123/thank-you.html">Shopify-style thank-you page</a>, <a href="order-confirmation.html">generic confirmation page</a>.</li>
   </ul>
 
   <h2>Developer tools</h2>
@@ -33,7 +42,6 @@
     <li><a href="harness.html">Detection harness</a>: runs the page hook and content script with a fake <code>chrome</code> API.</li>
   </ul>
 
-  <p>Reloading a page that already played should not play again: each order plays once.
-  To replay, click <strong>Clear</strong> in the extension popup, or change the <code>?n=</code> query, for example <a href="ga4-purchase.html?n=2">ga4-purchase.html?n=2</a>.</p>
+  <p>To start over, click <strong>Clear</strong> in the extension popup, or open the <a href="store/index.html">product page</a> and check out again.</p>
 </body>
 </html>

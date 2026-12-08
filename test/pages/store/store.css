@@ -1,0 +1,6 @@
+body { font: 15px/1.6 system-ui, sans-serif; margin: 40px; max-width: 680px; color: #1a1a1a; background: #f4f3ef; }
+nav a { margin-right: 14px; }
+.note { color: #5f5b53; font-size: 13px; }
+label { display: block; margin: 10px 0 4px; }
+input { font: inherit; padding: 6px 8px; width: 260px; }
+button { font: inherit; padding: 8px 14px; margin-top: 14px; }

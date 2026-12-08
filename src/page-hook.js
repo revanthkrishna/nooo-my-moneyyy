@@ -1,8 +1,9 @@
 /*
- * Runs in the page's own JavaScript world (manifest "world": "MAIN") so it can
- * see what the store tells its analytics:
- *   - Google Tag Manager / gtag pushes to window.dataLayer
- *   - Shopify's window.Shopify.checkout object on the thank-you page
+ * Runs in the page's own JavaScript world (manifest "world": "MAIN") so it can see:
+ *   - the page opening the browser's payment sheet (PaymentRequest.show, ApplePaySession.begin):
+ *     Google Pay / Apple Pay "about to pay" moments, e.g. express checkout from a product page
+ *   - (after-purchase trigger) Google Tag Manager / gtag pushes to window.dataLayer, and
+ *     Shopify's window.Shopify.checkout object on the thank-you page
  * Findings are posted to the content script with window.postMessage.
  *
  * Only plain strings and numbers are posted; nothing is sent off the device.
@@ -143,6 +144,31 @@
         /* ignore */
       }
     }
+
+    // Report the payment sheet opening, then call the page's own method unchanged (same `this`,
+    // same arguments, same result), so payments work exactly as before.
+    function watchMethod(Ctor, method, detail) {
+      try {
+        const proto = Ctor && Ctor.prototype;
+        const original = proto && proto[method];
+        if (typeof original !== 'function' || original[TAG]) return;
+        const wrapped = function () {
+          try {
+            report('payment_sheet', { detail });
+          } catch (e) {
+            /* never break the payment */
+          }
+          return original.apply(this, arguments);
+        };
+        Object.defineProperty(wrapped, TAG, { value: true });
+        Object.defineProperty(proto, method, { value: wrapped, configurable: true, writable: true, enumerable: true });
+      } catch (e) {
+        /* ignore */
+      }
+    }
+
+    watchMethod(window.PaymentRequest, 'show', 'payment sheet');
+    watchMethod(window.ApplePaySession, 'begin', 'Apple Pay sheet');
 
     watchGlobalArray('dataLayer');
     document.addEventListener('DOMContentLoaded', checkShopify, { once: true });

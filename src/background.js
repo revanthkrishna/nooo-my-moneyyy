@@ -1,10 +1,13 @@
 /*
  * Background service worker: the decision maker.
  *
- * Collects signals per tab (URL rules, analytics hits seen via webRequest,
- * and page signals from the content script). When they add up to a purchase
- * (see isPurchase in rules.js) it tells the tab to play the animation, once
- * per order.
+ * Before the purchase (on): when a tab reaches a checkout (a checkout URL, a card number field,
+ * the payment sheet), it plays the animation once for that checkout. Each tab's checkout in
+ * progress is kept in chrome.storage.session (see checkoutOnPage / checkoutOnSignal in rules.js),
+ * so moving between checkout steps doesn't replay it but the next checkout does.
+ *
+ * After the purchase (off, see R.TRIGGERS): collects order-confirmation signals per tab (URL
+ * rules, analytics hits seen via webRequest, page signals) and plays once per order.
  */
 importScripts('rules.js');
 
@@ -12,7 +15,10 @@ const R = globalThis.PurchaseHandsRules;
 const DECIDE_DELAY_MS = 700; // wait briefly so a later signal can add the amount
 const HISTORY_LIMIT = 20;
 const SEEN_LIMIT = 500;
-const CONTENT_SIGNAL_TYPES = ['analytics_purchase', 'shopify_checkout', 'confirmation_text', 'order_number'];
+const CONTENT_SIGNAL_TYPES = [
+  ...(R.TRIGGERS.beforePurchase ? ['payment_field', 'payment_sheet'] : []),
+  ...(R.TRIGGERS.afterPurchase ? ['analytics_purchase', 'shopify_checkout', 'confirmation_text', 'order_number'] : []),
+];
 
 /** tabId -> { url, signals, celebrated, timer } for the page currently in that tab. */
 const tabs = new Map();
@@ -109,6 +115,48 @@ async function deliver(tabId, msg, attempt = 0) {
   }
 }
 
+/* ---------- Before the purchase: one play per checkout ---------- */
+
+// Events for one tab are handled one at a time, in order (a page change and a signal can arrive together).
+const queues = new Map();
+function inOrder(tabId, fn) {
+  const next = (queues.get(tabId) || Promise.resolve()).then(fn).catch((e) => log('error', e));
+  queues.set(tabId, next);
+  return next;
+}
+
+const checkoutKey = (tabId) => 'checkout:' + tabId;
+
+async function loadCheckout(tabId) {
+  const key = checkoutKey(tabId);
+  return (await chrome.storage.session.get({ [key]: null }))[key];
+}
+
+function saveCheckout(tabId, state) {
+  return chrome.storage.session.set({ [checkoutKey(tabId)]: state });
+}
+
+/** The tab moved to a new page: close out the old one, then see whether the new URL is a checkout. */
+function checkoutPage(tabId, url) {
+  return inOrder(tabId, async () => {
+    const state = R.checkoutOnPage(await loadCheckout(tabId), url);
+    if (state) await saveCheckout(tabId, state);
+    for (const signal of R.checkoutSignals(url)) await checkoutSignal(tabId, url, signal);
+  });
+}
+
+/** A checkout signal (call inside inOrder). Plays if it starts a new checkout. */
+async function checkoutSignal(tabId, url, signal) {
+  const { state, play } = R.checkoutOnSignal(await loadCheckout(tabId), url);
+  await saveCheckout(tabId, state);
+  log('tab', tabId, signal.type, signal.detail || '', play ? '→ new checkout, play' : '(same checkout)');
+  if (!play) return;
+  const stored = await chrome.storage.local.get({ history: [] });
+  const entry = { host: hostOf(url), url, signals: [signal.type], detail: signal.detail, ts: Date.now() };
+  await chrome.storage.local.set({ history: [entry, ...stored.history].slice(0, HISTORY_LIMIT) });
+  deliver(tabId, { type: 'celebrate' });
+}
+
 function requestBodyText(body) {
   if (!body) return '';
   if (body.formData) {
@@ -126,7 +174,8 @@ function requestBodyText(body) {
 // 1. Page URL changes (full loads and single-page-app route changes).
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (!info.url) return;
-  resetTab(tabId, info.url);
+  if (R.TRIGGERS.beforePurchase) checkoutPage(tabId, info.url);
+  if (R.TRIGGERS.afterPurchase) resetTab(tabId, info.url);
   chrome.tabs.sendMessage(tabId, { type: 'rescan' }, { frameId: 0 }).catch(() => {});
 });
 
@@ -134,24 +183,34 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   const s = tabs.get(tabId);
   if (s && s.timer) clearTimeout(s.timer);
   tabs.delete(tabId);
+  queues.delete(tabId);
+  chrome.storage.session.remove(checkoutKey(tabId)).catch(() => {});
 });
 
-// 2. Analytics / ad-pixel purchase hits leaving the browser (observed, never blocked).
-chrome.webRequest.onBeforeRequest.addListener(
-  (details) => {
-    if (details.tabId < 0) return;
-    const signal = R.parseAnalyticsHit(details.url, requestBodyText(details.requestBody));
-    if (signal) addSignal(details.tabId, signal);
-  },
-  { urls: R.ANALYTICS_URL_FILTERS },
-  ['requestBody']
-);
+// 2. Analytics / ad-pixel purchase hits leaving the browser (observed, never blocked; after-purchase only).
+if (R.TRIGGERS.afterPurchase) {
+  chrome.webRequest.onBeforeRequest.addListener(
+    (details) => {
+      if (details.tabId < 0) return;
+      const signal = R.parseAnalyticsHit(details.url, requestBodyText(details.requestBody));
+      if (signal) addSignal(details.tabId, signal);
+    },
+    { urls: R.ANALYTICS_URL_FILTERS },
+    ['requestBody']
+  );
+}
 
 // 3. Signals from the content script in the page's top frame.
 chrome.runtime.onMessage.addListener((msg, sender) => {
   if (!msg || msg.type !== 'signal' || !sender.tab || sender.frameId !== 0) return;
   const signal = msg.signal || {};
   if (!CONTENT_SIGNAL_TYPES.includes(signal.type)) return;
+  if (R.CHECKOUT.includes(signal.type)) {
+    const tabId = sender.tab.id;
+    const url = sender.tab.url || msg.url || '';
+    inOrder(tabId, () => checkoutSignal(tabId, url, { type: signal.type, detail: String(signal.detail || '').slice(0, 100) }));
+    return;
+  }
   const s = tabState(sender.tab.id);
   if (!s.url) {
     // Worker restarted since this page loaded: recover the URL-based signals too.

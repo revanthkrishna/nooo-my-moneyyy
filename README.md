@@ -1,6 +1,6 @@
 # nooo... my moneyyy
 
-A Chrome extension that plays a short animation whenever you make a purchase online.
+A Chrome extension that plays a short animation when you're about to pay online: as you reach a store's checkout, once per checkout.
 
 A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind it) slides in diagonally from the top-right corner, one rounded corner pointing down and a little to the right, its top and right running just off the page. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits; your hand comes straight up holding three notes upright at their bottom centre (thumb on the front, fingers curled behind) and brings them into it; their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb and draw your hand away, your fingers relaxing open as it goes; they lift away with the notes; the triangle slides back out to the corner, all in about 1.6 seconds. The hands are emoji-yellow cartoon hands built in code (`design/hand3d/cartoon.js`): smooth, even fingers with joints that only bend the way a real hand's do, soft light, and warm orange in the creases and towards the edges.
 
@@ -10,7 +10,7 @@ A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind 
 2. Click **Load unpacked** and pick this folder.
 3. Pin **nooo... my moneyyy** in the toolbar, open any normal web page, and click **Play test animation** in its popup.
 
-The popup is a testing panel. It has a test button and a list of recent detections showing which clues matched. **Clear** also forgets which orders already played, so test pages can play again.
+The popup is a testing panel. It has a test button and a list of recent detections showing which clues matched. **Clear** also forgets the checkouts in progress, so test pages play again.
 
 To try detection without buying anything, serve the test pages and open the index:
 
@@ -20,40 +20,58 @@ npm run serve
 
 Then visit <http://127.0.0.1:8787/test/pages/>. Each page says whether it should play the animation. The server tells the browser not to cache, so a normal reload always shows your latest changes.
 
-## How purchase detection works
+## When it plays
 
-Chrome has no built-in "purchase" event, so the extension looks for clues. The rule is simple: **any one strong clue, or all three weak clues together.**
+Chrome has no built-in "about to pay" event, so the extension looks for clues. **It plays once per checkout, as the checkout starts.** Any one of these starts a checkout:
 
-**Strong clues** only appear on real order confirmations:
+- **A checkout page.** The URL is a checkout step of a big store (see below), of a store platform (Shopify, Stripe Checkout), or any site's plain `/checkout` page (WooCommerce, BigCommerce, Magento and most custom stores). Carts and order confirmations don't count.
+- **A card number field on screen.** An input marked as a card number (`autocomplete="cc-number"`, or a name like `card_number`), or a payment provider's card frame (Stripe, Shopify, Braintree, Adyen, PayPal, CyberSource, Checkout.com). Only the field's attributes are checked, never what's typed in it.
+- **The payment sheet opening.** The page calls the browser's payment sheet (Google Pay, Apple Pay), for example an express "Buy with Google Pay" button on a product page.
 
-- **Analytics purchase event:** GA4 `purchase`, Meta Pixel `Purchase`, TikTok `CompletePayment`, Pinterest `checkout`. Seen in the page's `dataLayer` or in the outgoing analytics request.
-- **Shopify checkout:** `window.Shopify.checkout` on the thank-you page.
-- **Store platform URL:** Shopify, WooCommerce, Amazon, Magento or BigCommerce order-confirmation URLs.
+**Once per checkout.** Moving between shipping, payment and review, reloading, going back to the cart, or a detour to PayPal or the bank's card check is all the same checkout: it doesn't play again. Leaving the checkout for an ordinary page of the store (the order confirmation, a product, the home page) ends it, so the next checkout plays again, and so does every checkout on another store. A new Shopify or Amazon checkout id is a new checkout too. Each tab keeps its own checkout in progress.
 
-**Weak clues** each also appear on pages that aren't purchases, so one alone isn't enough:
+**When you can see it.** It waits until the page has content, and if the checkout opened in a background tab, until you switch to that tab.
 
-- **URL keyword:** `/thank-you`, `/order-confirmation`, `/checkout/success`, … (also newsletter sign-up pages)
-- **Confirmation text:** "Thank you for your order", "Order confirmed", … (also help articles and emails)
-- **Order number:** "Order #10482", "Confirmation no. AB-778" (also order-history pages)
+All detection runs locally. Nothing is sent anywhere, and nothing on the page is changed.
 
-Each order plays once, matched by order ID and page URL, so reloading a confirmation page won't replay it.
+### Checkout pages
 
-All detection runs locally. Nothing is sent anywhere, and requests are only observed, never blocked or changed.
+The big stores' checkout URLs aren't documented, so only patterns with a source are listed (`STORE_CHECKOUTS` in `src/rules.js`). Stores not listed are still caught by a plain `/checkout` path or by their card field, but a store with your card saved and no `/checkout` in its URL can be missed.
+
+| Store | Checkout | Not checkout (cart, confirmation) | Source |
+| --- | --- | --- | --- |
+| Amazon | `/gp/buy/…`, `/checkout/p/…` | `/gp/cart/…`, `/gp/buy/thankyou/…` | Chromium's shopping heuristics |
+| eBay | `pay.ebay.com/rxo`, `/rgxo` | `?action=success` | Chromium's shopping heuristics |
+| Walmart | `/checkout…` | `/cart` | open-source checkout bots |
+| Target | `/co-…` | `/co-cart`, `/co-thankyou` | robots.txt, checkout bots |
+| Best Buy | `/checkout/r/…` | `/checkout/r/thank-you` | checkout bots |
+| Costco | `CheckoutReviewDisplayView`, `BillingPaymentDisplayView`, … | `CheckoutCartView`, `OrderConfirmationView` | robots.txt |
+| Home Depot | `/checkout…`, `/mycheckout…` | `/mycart/…` | robots.txt |
+| Wayfair | `/v/checkout/…` | `/v/checkout/basket/…` | robots.txt |
+| Kohl's | `/checkout/…` | `/checkout/shopping_cart.jsp` | robots.txt |
+| Chewy | `/app/checkout…` | | robots.txt |
+| Shopify | `/checkouts/…` (`c/`, `cn/`, `co/`, or after the shop id) | `…/thank-you`, `…/thank_you` | Shopify community |
+
+Not found (caught only by a plain `/checkout` path or a card field): Etsy, Lowe's, Apple, Temu, Shein, Macy's, Sephora, Ulta, Newegg.
+
+### After the purchase (switched off)
+
+The extension used to play on order confirmations instead. That code is still there, switched off in `TRIGGERS` in `src/rules.js`: any one strong clue (an analytics `purchase` event, Shopify's thank-you page, a store platform's confirmation URL) or all three weak ones (a "thank-you" URL, confirmation text, an order number).
 
 ### Known gaps
 
-- Ad blockers that block analytics, and stores that send analytics from their own servers, remove the strongest signal. The URL and text clues still work.
-- Purchases in native apps, Apple Pay sheets, or outside Chrome can't be seen.
+- Checkouts with your card already saved show no card field, so on stores not in the table above with no `/checkout` in the URL, it can miss them.
+- Purchases in native apps, or outside Chrome, can't be seen.
 
 ## Code map
 
 | File | Role |
 | --- | --- |
 | `manifest.json` | Manifest V3. Permissions: `storage`, `webRequest`, all sites |
-| `src/rules.js` | Pure detection rules and the strong/weak decision, shared by the worker, the content script and the tests |
-| `src/background.js` | Service worker. Collects signals per tab, decides, removes duplicates, keeps history |
-| `src/page-hook.js` | Runs in the page's own JS world. Watches `dataLayer` and `Shopify.checkout` |
-| `src/content.js` | Relays page-hook signals, scans page text, plays the animation |
+| `src/rules.js` | Pure detection rules: checkout pages, card fields, once per checkout (and the switched-off after-purchase rules), shared by the worker, the content script and the tests |
+| `src/background.js` | Service worker. Keeps each tab's checkout in progress, decides when to play, keeps history |
+| `src/page-hook.js` | Runs in the page's own JS world. Notices the payment sheet opening (and, after-purchase only, `dataLayer` and `Shopify.checkout`) |
+| `src/content.js` | Watches for card fields, relays page-hook signals, plays the animation once the page is showing |
 | `src/animation.js` | Plays the pre-rendered frames on a canvas in a closed shadow root. Never blocks clicks; with reduced motion it shows one still |
 | `src/anim/` | The rendered animation: `frames/000.webp` … (24 fps, 640 px) and `anim.json`. Generated, don't edit by hand |
 | `design/hand3d/` | The animation's source: a 3D scene rendered in ink style. `rig.js` (posable hand), `anim.js` (poses, layout, timing, collision check), `ink.js` (outline + inner lines), `anim.html` (scrub it) |
@@ -70,7 +88,7 @@ All detection runs locally. Nothing is sent anywhere, and requests are only obse
 npm test
 ```
 
-After editing, click the reload icon on the extension's card in `chrome://extensions`, then reload the page you're testing. To see the extension's decisions, open the service worker console from that card. It logs each signal, and whether it decided on a purchase, with a `[purchase-hands]` prefix.
+After editing, click the reload icon on the extension's card in `chrome://extensions`, then reload the page you're testing. To see the extension's decisions, open the service worker console from that card. It logs each signal, and whether it started a new checkout, with a `[purchase-hands]` prefix.
 
 ### Working on the animation
 

@@ -3,6 +3,9 @@
 // Testing panel: play the animation on demand and see what was detected.
 
 const SIGNAL_LABELS = {
+  checkout_page: 'checkout page',
+  payment_field: 'card field',
+  payment_sheet: 'payment sheet',
   analytics_purchase: 'analytics event',
   shopify_checkout: 'Shopify order',
   platform_url: 'checkout page URL',
@@ -52,7 +55,7 @@ function renderHistory(history) {
 
     const meta = document.createElement('div');
     meta.className = 'meta';
-    const signals = (item.signals || []).map((s) => SIGNAL_LABELS[s] || s).join(' · ');
+    const signals = (item.signals || []).map((s) => SIGNAL_LABELS[s] || s).concat(item.detail ? [item.detail] : []).join(' · ');
     meta.textContent = timeAgo(item.ts) + (signals ? ' · ' + signals : '');
 
     li.append(top, meta);
@@ -84,7 +87,8 @@ async function init() {
   });
 
   $('clear').addEventListener('click', async () => {
-    await chrome.storage.local.set({ history: [], seen: {} });
+    // Also forget the checkouts in progress, so a test page plays again.
+    await Promise.all([chrome.storage.local.set({ history: [], seen: {} }), chrome.storage.session.clear()]);
     renderHistory([]);
   });
 

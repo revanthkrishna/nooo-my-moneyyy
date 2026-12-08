@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Pay · Test store</title>
+  <link rel="stylesheet" href="store.css">
+</head>
+<body>
+  <nav><a href="index.html">Shop</a><a href="cart.html">Cart</a><a href="checkout/shipping.html">Checkout</a></nav>
+  <h1>Pay</h1>
+  <p>This URL is not a checkout. A card field appears after 2 seconds: it should play then.</p>
+  <div id="slot"></div>
+  <script>
+    setTimeout(() => {
+      document.getElementById("slot").innerHTML = "<label for=\"n\">Card number</label><input id=\"n\" autocomplete=\"cc-number\">";
+    }, 2000);
+  </script>
+</body>
+</html>

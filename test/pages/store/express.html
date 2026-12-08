@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Socks, $12 (express) · Test store</title>
+  <link rel="stylesheet" href="store.css">
+</head>
+<body>
+  <nav><a href="index.html">Shop</a><a href="cart.html">Cart</a><a href="checkout/shipping.html">Checkout</a></nav>
+  <h1>Socks, $12 (express)</h1>
+  <p>A product page with an express pay button. Should not play until you click it; clicking opens the browser payment sheet, which should play.</p>
+  <button id="gpay" type="button">Buy with Google Pay</button>
+  <p id="out" class="note"></p>
+  <script>
+    document.getElementById("gpay").addEventListener("click", async () => {
+      const out = document.getElementById("out");
+      try {
+        const req = new PaymentRequest(
+          [{ supportedMethods: "https://google.com/pay", data: { environment: "TEST", apiVersion: 2, apiVersionMinor: 0,
+            merchantInfo: { merchantName: "Test store" },
+            allowedPaymentMethods: [{ type: "CARD", parameters: { allowedAuthMethods: ["PAN_ONLY"], allowedCardNetworks: ["VISA"] },
+              tokenizationSpecification: { type: "PAYMENT_GATEWAY", parameters: { gateway: "example", gatewayMerchantId: "x" } } }] } }],
+          { total: { label: "Socks", amount: { currency: "USD", value: "12.00" } } });
+        await req.show();
+        out.textContent = "Paid (test).";
+      } catch (e) {
+        out.textContent = "Payment sheet closed: " + e.name;
+      }
+    });
+  </script>
+</body>
+</html>
