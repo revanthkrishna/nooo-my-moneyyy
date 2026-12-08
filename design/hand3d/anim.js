@@ -274,21 +274,31 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   // Before it grasps, the hand is turned open about its forearm so you can see into the palm.
   const TO_CAMERA = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2);
   const palmFacing = (h) => new THREE.Vector3(0, 0, -1).transformDirection(h.root.matrixWorld).dot(TO_CAMERA);
-  for (const lift of [0, 0.01, 0.02, 0.03, 0.04, 0.055, 0.07]) for (const open of [0]) for (const ang of [-55, -50, -45, -40, -35, 35, 40, 45, 50, 55]) {
+  // the thumb may wait a little further out (swung away from the fingers) to let the notes in
+  const waitPose = (open, thumbOut) => {
+    const p = mixPose(OPEN, POSES.hold, open);
+    p.thumb = { ...p.thumb, cmcAbd: (p.thumb.cmcAbd || 0) + thumbOut };
+    return p;
+  };
+  // where the notes pass on their way in: up your arm's line as your hand brings them (and, to be
+  // safe, straight up their own line)
+  const SWEEP = [0.1, 0.07, 0.05, 0.035, 0.02, 0.01, 0].flatMap((d) => [
+    C.clone().add(giverArm.clone().multiplyScalar(d)), C.clone().add(W.out.clone().multiplyScalar(-d))]);
+  for (const lift of [0.01, 0.02, 0.03, 0.04, 0.055, 0.07]) for (const open of [0]) for (const thumbOut of [0, 10, 20, 30]) for (const ang of [-55, -50, -45, -40, -35, 35, 40, 45, 50, 55]) {
     const a = aboutArm(takerAt, ang, lift);
     taker.holder.position.copy(a.p);
     taker.holder.quaternion.copy(a.q);
     taker.holder.updateMatrixWorld(true);
-    taker.setPose(mixPose(OPEN, POSES.hold, open), { surface: false });
-    // the notes sweep up into it: check them below, part-way, and in place
+    taker.setPose(waitPose(open, thumbOut), { surface: false });
+    // the notes sweep up into it: check them all along the way, and in place
     let hit = 0;
-    for (const dz of [-0.06, -0.03, 0]) hit = Math.max(hit, intrusion(taker, { ...NW0, c: C.clone().add(W.out.clone().multiplyScalar(dz)) }).mm);
+    for (const c of SWEEP) hit = Math.max(hit, intrusion(taker, { ...NW0, c }).mm);
     const show = palmFacing(taker);
-    const score = -10 * hit + 2 * show - 0.03 * Math.abs(Math.abs(ang) - 45) - 5 * lift; // about 45° (IMG_6136)
-    if (!wBest || score > wBest.score) wBest = { lift, open, ang, hit, show: +show.toFixed(2), score };
+    const score = -10 * hit + 2 * show - 0.03 * Math.abs(Math.abs(ang) - 45) - 5 * lift - 0.004 * thumbOut; // about 45° (IMG_6136)
+    if (!wBest || score > wBest.score) wBest = { lift, open, thumbOut, ang, hit, show: +show.toFixed(2), score };
   }
   const takerWait = aboutArm(takerAt, wBest.ang, wBest.lift);
-  const WAIT = mixPose(OPEN, POSES.hold, wBest.open);
+  const WAIT = waitPose(wBest.open, wBest.thumbOut);
 
   /* --- notes: three printed cards in a stack, built at the hand-off --- */
   const notes = new THREE.Group();
@@ -332,11 +342,12 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     if (!nw) return pose();
     // A finger that would pass through the notes takes the nearest clear position — curling on past
     // the edge if that is nearer (as a real finger wraps round), otherwise staying more open.
-    for (const f of [...FINGERS, 'thumb']) {
+    // (Not the thumb: jumping between those would make it leap; it swings out instead, below.)
+    for (const f of FINGERS) {
       const only = (c) => c.finger !== f;
       if (intrusion(taker, nw, only).mm <= 0) continue;
       let bestK = null;
-      for (let kk = 0; kk <= 1.0001; kk += 0.05) {
+      for (let kk = 0; kk <= 1.0001; kk += 0.01) {
         k[f] = kk;
         taker.setPose(pose(), { surface: false });
         if (intrusion(taker, nw, only).mm > 0) continue;
