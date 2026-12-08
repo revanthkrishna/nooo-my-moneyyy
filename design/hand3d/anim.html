@@ -129,6 +129,24 @@ const notesOnScreen = (s) => {
   const p = anim.layout.noteCentre.clone().applyMatrix4(anim.notes.matrixWorld).project(cam);
   return { x: (p.x + 1) / 2, y: (1 - p.y) / 2 };
 };
+// The notes' box on screen (fractions of the overlay) for a state: every corner of every note.
+const notesBox = (s) => {
+  pose(s);
+  anim.notes.updateMatrixWorld(true);
+  const box = { left: 1, right: 0, top: 1, bottom: 0 };
+  for (const m of anim.notes.children) {
+    m.geometry.computeBoundingBox();
+    const { min, max } = m.geometry.boundingBox;
+    for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+      const p = new THREE.Vector3(x, y, z).applyMatrix4(m.matrixWorld).project(cam);
+      const sx = (p.x + 1) / 2, sy = (1 - p.y) / 2;
+      box.left = Math.min(box.left, sx); box.right = Math.max(box.right, sx);
+      box.top = Math.min(box.top, sy); box.bottom = Math.max(box.bottom, sy);
+    }
+  }
+  for (const k in box) box[k] = +box[k].toFixed(4);
+  return box;
+};
 
 // Render every frame and return them as data URLs (used by scripts/render-frames.mjs), in parts the
 // extension plays as needed: arrive (their hand comes in, yours peeks in; its last frame is the
@@ -164,7 +182,7 @@ window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9, dragS
     ask: { every: ASK.every },
     // how far up (fraction of the overlay) your hand travels from peeking to the hand-off, and
     // where the notes sit while peeking
-    drag: { span: +(from.y - to.y).toFixed(4), from: { x: +from.x.toFixed(4), y: +from.y.toFixed(4) } },
+    drag: { span: +(from.y - to.y).toFixed(4), from: { x: +from.x.toFixed(4), y: +from.y.toFixed(4) }, notes: notesBox({ ask: { give: 0 } }) },
     still: parts.give.start + Math.round((anim.still - anim.giveFrom) * fps),
   };
 };

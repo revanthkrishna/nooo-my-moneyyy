@@ -56,7 +56,8 @@
     {
       "resources": [
         "src/anim/*",
-        "src/anim/frames/*"
+        "src/anim/frames/*",
+        "assets/fonts/*.woff2"
       ],
       "matches": [
         "<all_urls>"

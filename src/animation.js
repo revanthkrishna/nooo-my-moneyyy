@@ -3,7 +3,9 @@
    Their hand comes in and waits, asking for the money with a "gimme" curl of its fingers (once as
    it arrives, then every few seconds); yours peeks in at the bottom holding the notes. You give it
    by dragging your hand up to theirs (any upward drag on the triangle, or Enter / Space when it has
-   focus); then the hand-off plays and it all slides away. Left alone for LEAVE_AFTER_MS, it leaves.
+   focus); then the hand-off plays and it all slides away. It keeps asking until you give.
+   The first time (until you have given once), a "drag to give" hint shows right of the notes after
+   the first few seconds, bouncing each time their hand asks.
 
    The animation is pre-rendered from the 3D scene in design/hand3d/ (see scripts/render-frames.mjs)
    into WebP frames under src/anim/. Here we only fetch those frames and draw them onto a canvas
@@ -18,7 +20,9 @@
 
   const MIN_SIZE = 220; // CSS px of the square overlay
   const MAX_SIZE = 340;
-  const LEAVE_AFTER_MS = 30000; // untouched this long, it goes away by itself
+  const HINT_FONT = 'nooo-my-moneyyy-mulish'; // Mulish (SIL OFL), only the letters of the hint
+  const HINT_FONT_FILE = 'assets/fonts/mulish-700-drag-to-give.woff2';
+  const HINT_TEXT = 'drag\nto\ngive';
   const GIVE_AT = 0.35; // let go past this much of the way up and it goes the rest of the way
   const SETTLE_PER_S = 3; // how fast your hand finishes the way up, or drops back, after you let go
   const KEEP_DECODED = 16; // decoded frames kept at once (each is a 640 px bitmap)
@@ -121,6 +125,39 @@
 
   const frameName = (i) => 'frames/' + String(i).padStart(3, '0') + '.webp';
 
+  function fontURL() {
+    if (root.chrome && root.chrome.runtime && typeof root.chrome.runtime.getURL === 'function') {
+      return root.chrome.runtime.getURL(HINT_FONT_FILE);
+    }
+    return new URL('../' + HINT_FONT_FILE, scriptSrc || root.location.href).href;
+  }
+
+  /* The hint's font, handed to the page's font list from the bytes (so the page's CSP for fonts
+     doesn't apply). If it can't load, the hint falls back to the system sans serif. */
+  let fontReady = null;
+  function loadFont() {
+    if (!fontReady) {
+      fontReady = (async () => {
+        if (typeof root.FontFace !== 'function' || !root.document || !root.document.fonts) return;
+        const buf = await (await fetch(fontURL())).arrayBuffer();
+        const face = new root.FontFace(HINT_FONT, buf, { weight: '700' });
+        await face.load();
+        root.document.fonts.add(face);
+      })().catch(() => {});
+    }
+    return fontReady;
+  }
+
+  // Whether you have given once already, so the hint isn't needed (extension storage; on test
+  // pages without it, the hint always shows).
+  const localStore = () => root.chrome && root.chrome.storage && root.chrome.storage.local;
+  async function hintLearnt() {
+    try { return !!(localStore() && (await localStore().get('hintLearnt')).hintLearnt); } catch (_) { return false; }
+  }
+  function learnHint() {
+    try { if (localStore()) localStore().set({ hintLearnt: true }); } catch (_) { /* ignore */ }
+  }
+
   let cache = null; // { meta, blobs } — fetched once per page, only when a purchase happens
   async function load() {
     if (cache) return cache;
@@ -216,7 +253,36 @@
     hit.setAttribute('aria-label', 'drag your hand up to hand over the money');
     shadow.append(glass, rim, canvas, hit);
     doc.documentElement.appendChild(host);
-    return { host, canvas, ctx: canvas.getContext('2d'), glass, rim, place, hit };
+    return { host, shadow, canvas, ctx: canvas.getContext('2d'), glass, rim, place, hit };
+  }
+
+  /* "drag / to / give", left aligned, just right of the notes in your hand while it peeks in,
+     vertically centred on them. notes: their box as fractions of the overlay (anim.json drag.notes).
+     The outer box places it; the inner one bounces. */
+  function makeHint(doc, size, notes) {
+    const box = doc.createElement('div');
+    const px = Math.round(size * 0.052);
+    box.style.cssText =
+      'position: absolute; pointer-events: none; opacity: 0; transition: opacity 300ms ease-out;' +
+      `left: ${((notes.right + 0.035) * size).toFixed(1)}px; top: ${(((notes.top + notes.bottom) / 2) * size).toFixed(1)}px;` +
+      'transform: translateY(-50%);';
+    const text = doc.createElement('div');
+    text.textContent = HINT_TEXT;
+    text.style.cssText =
+      `white-space: pre; text-align: left; text-transform: lowercase; color: #fff;` +
+      `font: 700 ${px}px/1.08 '${HINT_FONT}', system-ui, -apple-system, 'Segoe UI', sans-serif; letter-spacing: 0.01em;` +
+      'text-shadow: 0 1px 2px rgba(20, 24, 32, 0.45); will-change: transform;';
+    box.appendChild(text);
+    return {
+      el: box,
+      show: () => { box.style.opacity = '1'; },
+      hide: () => { box.style.opacity = '0'; },
+      bounce: () => {
+        if (typeof text.animate !== 'function') return;
+        const up = (k) => ({ transform: `translateY(${(-k * px).toFixed(1)}px)` });
+        text.animate([up(0), up(0.45), up(0), up(0.12), up(0)], { duration: 650, easing: 'ease-in-out' });
+      },
+    };
   }
 
   const skip = (reason) => {
@@ -230,9 +296,9 @@
     if (typeof root.createImageBitmap !== 'function') return skip('this browser cannot decode the frames');
     if (active) active.stop();
 
-    let data;
+    let data, learnt;
     try {
-      data = await load();
+      [data, learnt] = await Promise.all([load(), hintLearnt(), loadFont()]);
     } catch (e) {
       return skip('could not load the frames from ' + baseURL() + ' (' + (e && e.message) + ')');
     }
@@ -240,7 +306,9 @@
     const P = meta.parts;
     if (!P) return skip('the frames are from an older render (no parts in anim.json)');
     const size = overlaySize(root.innerWidth);
-    const { host, canvas, ctx, glass, rim, place, hit } = makeOverlay(doc, size, meta.size);
+    const { host, shadow, canvas, ctx, glass, rim, place, hit } = makeOverlay(doc, size, meta.size);
+    const hint = !learnt && meta.drag.notes ? makeHint(doc, size, meta.drag.notes) : null;
+    if (hint) shadow.appendChild(hint.el);
     const bg = meta.bg;
     const reduced = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
     const WAITING = P.arrive.start + P.arrive.count - 1; // their hand waiting, yours peeking
@@ -291,13 +359,16 @@
     active = { host, stop };
 
     /* What's happening: arrive → wait ⇄ beckon; drag (you hold it) → settle (let go: on up, or back
-       down) → give → gone. Or, left alone: leave (arrive played backwards) → gone. */
+       down) → give → gone. Their hand asks every few seconds for as long as it waits. */
     let phase = 'arrive';
     let since = 0; // when the phase started (rAF time)
     let p = 0; // how far up your hand is
     let settleTo = 0;
     let nextAsk = 0; // when their hand asks again
-    let leaveAt = 0;
+    let hintAt = Infinity; // when the hint shows (if it's wanted)
+    let hintShown = false;
+    const showHint = () => { if (hint && !hintShown) { hintShown = true; hint.show(); } };
+    const hideHint = () => { if (hint && hintShown) { hintShown = false; hint.hide(); } };
     let grab = null; // { id, startY } while dragging
 
     const setPhase = (name, now) => { phase = name; since = now; };
@@ -311,6 +382,8 @@
     };
     const toGive = (now) => {
       given = true;
+      learnHint();
+      hideHint();
       setPhase('give', now);
       hit.style.pointerEvents = 'none';
       hit.style.cursor = '';
@@ -331,19 +404,19 @@
       if (stopped) return;
       const ms = now - since;
       if (phase === 'arrive') {
-        if (reduced) { toWait(now); nextAsk = Infinity; leaveAt = now + LEAVE_AFTER_MS; }
+        // the hint comes a few seconds after their hand first asks, with its second ask
+        if (reduced) { toWait(now); nextAsk = Infinity; hintAt = now + meta.ask.every * 1000; }
         else {
           const i = frameAt(ms, P.arrive, meta.fps);
-          if (i < 0) { toWait(now); nextAsk = now; leaveAt = now + LEAVE_AFTER_MS; }
+          if (i < 0) { toWait(now); nextAsk = now; hintAt = now + meta.ask.every * 1000; }
           else { show(i, P.arrive.t0 + (i - P.arrive.start) / meta.fps); prefetch(i + 1, 4, P.arrive); }
         }
       }
-      if (phase === 'wait') {
-        if (now >= leaveAt) {
-          hit.style.pointerEvents = 'none';
-          if (reduced) { fadeAll('0', 350); root.setTimeout(stop, 400); setPhase('gone', now); }
-          else setPhase('leave', now);
-        } else if (now >= nextAsk) { setPhase('beckon', now); nextAsk = now + meta.ask.every * 1000; }
+      if ((phase === 'wait' || phase === 'beckon') && now >= hintAt) showHint();
+      if (phase === 'wait' && now >= nextAsk) {
+        setPhase('beckon', now);
+        nextAsk = now + meta.ask.every * 1000;
+        if (hintShown) hint.bounce(); // the hint bounces as their hand asks
       }
       if (phase === 'beckon') {
         const i = frameAt(ms, P.beckon, meta.fps);
@@ -357,7 +430,7 @@
         show(dragFrame(p, P.drag), meta.waitBg);
         if (p === settleTo) {
           if (p >= 1) toGive(now);
-          else { toWait(now); nextAsk = now + meta.ask.every * 1000; leaveAt = now + LEAVE_AFTER_MS; }
+          else { toWait(now); nextAsk = now + meta.ask.every * 1000; hintAt = Math.max(hintAt, nextAsk); }
         }
       }
       if (phase === 'give' && !reduced) {
@@ -365,13 +438,6 @@
         if (i < 0) return stop();
         show(i, P.give.t0 + (i - P.give.start) / meta.fps);
         prefetch(i + 1, 6, P.give);
-      }
-      if (phase === 'leave') {
-        const back = P.arrive.count - 1 - Math.floor((ms / 1000) * meta.fps);
-        if (back < 0) return stop();
-        const i = P.arrive.start + back;
-        show(i, P.arrive.t0 + back / meta.fps);
-        prefetch(i - 4, 4, P.arrive);
       }
       root.requestAnimationFrame(tick);
     };
@@ -383,6 +449,7 @@
       grab = { id: e.pointerId, startY: e.clientY + p * span };
       try { hit.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
       hit.style.cursor = 'grabbing';
+      hideHint(); // it comes back with their next ask if you let go early
       setPhase('drag', root.performance.now());
       show(dragFrame(p, P.drag), meta.waitBg);
       prefetch(P.drag.start, P.drag.count, P.drag);

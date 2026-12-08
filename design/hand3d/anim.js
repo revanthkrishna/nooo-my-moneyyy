@@ -474,10 +474,9 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
      beckon = how far through one "gimme" (0 … 1). */
   const G0 = T.takerClose[0];
   const giverK0 = ease.out(seg(G0, ...T.giverIn)); // how far along its way in your hand is at G0
-  const beckonCurl = (b) => { // per finger, 0 open … 1 curled: two quick curls, index first
-    const k = {};
-    FINGERS.forEach((f, i) => { const x = clamp01((b - i * 0.04) / (1 - 0.12)); k[f] = Math.sin(2 * Math.PI * x) ** 2; });
-    k.thumb = 0;
+  const beckonCurl = (b) => { // per finger, 0 open … 1 curled: two quick curls, all four together
+    const k = { thumb: 0 };
+    for (const f of FINGERS) k[f] = Math.sin(2 * Math.PI * clamp01(b)) ** 2;
     return k;
   };
   function ask({ t = ASK.arrive[1], give = 0, beckon = 0 } = {}, { surface = true } = {}) {

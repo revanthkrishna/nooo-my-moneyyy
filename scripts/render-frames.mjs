@@ -60,7 +60,8 @@ try {
     // Their hand asks again every few seconds while it waits.
     ask: res.ask,
     // drag.span: how far up your hand travels from peeking to the hand-off (fraction of the overlay);
-    // drag.from: where the notes sit while peeking.
+    // drag.from: where the notes' centre sits while peeking; drag.notes: their box on screen then
+    // (the "drag to give" hint goes just right of it).
     drag: res.drag,
     // The frame that best shows the hand-off, used as the still for reduced motion.
     stillFrame: res.still,

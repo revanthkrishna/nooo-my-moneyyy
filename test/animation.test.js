@@ -55,6 +55,17 @@ test('dragging: only up counts, and the hand stops at theirs', () => {
   assert.ok(meta.drag.span > 0.1 && meta.drag.span < 0.6, 'a drag of a sensible length');
 });
 
+test('the "drag to give" hint has room right of the notes, inside the overlay, and its font ships', () => {
+  const n = meta.drag.notes;
+  assert.ok(n.left < meta.drag.from.x && meta.drag.from.x < n.right, 'the notes box is around their centre');
+  assert.ok(n.right + 0.035 + 0.15 < 1, 'room for the text right of the notes');
+  assert.ok(n.top > 0 && n.bottom < 1);
+  assert.ok(fs.existsSync(path.join(root, 'assets/fonts/mulish-700-drag-to-give.woff2')));
+  assert.ok(fs.existsSync(path.join(root, 'assets/fonts/OFL-Mulish.txt')), 'the font licence ships with it');
+  const war = manifest.web_accessible_resources.flatMap((w) => w.resources);
+  assert.ok(war.includes('assets/fonts/*.woff2'));
+});
+
 test('overlay size stays within limits', () => {
   assert.strictEqual(A.overlaySize(400), 220);
   assert.strictEqual(A.overlaySize(1200), 288);

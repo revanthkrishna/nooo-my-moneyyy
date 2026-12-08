@@ -87,8 +87,13 @@ async function init() {
   });
 
   $('clear').addEventListener('click', async () => {
-    // Also forget the checkouts in progress, so a test page plays again.
-    await Promise.all([chrome.storage.local.set({ history: [], seen: {} }), chrome.storage.session.clear()]);
+    // Also forget the checkouts in progress, so a test page plays again, and that the "drag to give"
+    // hint was learnt, so it shows again.
+    await Promise.all([
+      chrome.storage.local.set({ history: [], seen: {} }),
+      chrome.storage.local.remove('hintLearnt'),
+      chrome.storage.session.clear(),
+    ]);
     renderHistory([]);
   });
 

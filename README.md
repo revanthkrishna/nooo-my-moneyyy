@@ -2,9 +2,9 @@
 
 A Chrome extension that asks you to hand over the money when you're about to pay online: as you reach a store's checkout, once per checkout. You give it by dragging your hand up.
 
-A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind it) slides in diagonally from the top-right corner, one rounded corner pointing down and a little to the right, its top and right running just off the page. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits, and your hand peeks in at the bottom holding three notes upright at their bottom centre (thumb on the front, fingers curled behind). Their hand asks for it with a "gimme" curl of its fingers, once as it arrives and then every 3 seconds.
+A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind it) slides in diagonally from the top-right corner, one rounded corner pointing down and a little to the right, its top and right running just off the page. Seen as if you were standing at a counter: the other person's open hand comes down from the top and waits, and your hand peeks in at the bottom holding three notes upright at their bottom centre (thumb on the front, fingers curled behind). Their hand asks for it with a "gimme" curl of all four fingers, once as it arrives and then every 3 seconds until you give. The first time you ever see it, a "drag / to / give" hint (Mulish, the sans serif from the portfolio site) appears right of the notes after 3 seconds and bounces each time their hand asks; once you've given, it never shows again (the popup's **Clear** brings it back).
 
-**You give it by dragging your hand up** to theirs: any upward drag on the triangle moves it, and only along its way up (sideways and downward movement do nothing). Let go past about a third of the way and it goes the rest of the way; let go earlier and it drops back to wait. With the keyboard, Tab to it and press Enter or Space. Then their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb and draw your hand away, your fingers relaxing open as it goes; they lift away with the notes; the triangle slides back out to the corner. Left untouched for 30 seconds, it leaves by itself. Only the triangle takes the pointer: the rest of the page stays clickable.
+**You give it by dragging your hand up** to theirs: any upward drag on the triangle moves it, and only along its way up (sideways and downward movement do nothing). Let go past about a third of the way and it goes the rest of the way; let go earlier and it drops back to wait. With the keyboard, Tab to it and press Enter or Space. Then their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb and draw your hand away, your fingers relaxing open as it goes; they lift away with the notes; the triangle slides back out to the corner. Only the triangle takes the pointer: the rest of the page stays clickable.
 
 The hands are emoji-yellow cartoon hands built in code (`design/hand3d/cartoon.js`): smooth, even fingers with joints that only bend the way a real hand's do, soft light, and warm orange in the creases and towards the edges.
 
@@ -34,7 +34,7 @@ Chrome has no built-in "about to pay" event, so the extension looks for clues. *
 
 **Once per checkout.** Moving between shipping, payment and review, reloading, going back to the cart, or a detour to PayPal or the bank's card check is all the same checkout: it doesn't play again. Leaving the checkout for an ordinary page of the store (the order confirmation, a product, the home page) ends it, so the next checkout plays again, and so does every checkout on another store. A new Shopify or Amazon checkout id is a new checkout too. Each tab keeps its own checkout in progress.
 
-**When you can see it.** It waits until the page has content, and if the checkout opened in a background tab, until you switch to that tab. It then waits for you to drag your hand up (or leaves after 30 seconds untouched). With reduced motion it fades in, doesn't beckon, and shows a still of the hand-off once you give.
+**When you can see it.** It waits until the page has content, and if the checkout opened in a background tab, until you switch to that tab. It then waits for you to drag your hand up, for as long as the page is open. With reduced motion it fades in, doesn't beckon (the hint still shows, without bouncing), and shows a still of the hand-off once you give.
 
 All detection runs locally. Nothing is sent anywhere, and nothing on the page is changed.
 
@@ -82,6 +82,7 @@ The extension used to play on order confirmations instead. That code is still th
 | `assets/hands/` | The 3D hand model (WebXR generic hand, MIT licence) |
 | `scripts/render-frames.mjs` | Renders `design/hand3d/anim.html` into `src/anim/` with your local Chrome (`npm run render`) |
 | `design/logo/` | The logo: `money-wings.png` inside the animation's triangle (same shape and tilt) on a plain slate gradient. Open `logo.html` to see it at every size |
+| `assets/fonts/` | The hint's font: Mulish Bold cut down to the letters of "drag to give" (1.4 KB), with its SIL Open Font License |
 | `assets/icons/` | The extension's icons (16, 32, 48, 128 px, plus a 512 px copy). Generated by `npm run logo`, don't edit by hand |
 | `src/popup.*` | Testing panel: test button and recent detections |
 | `test/` | Node unit tests (`npm test`) and test pages |
