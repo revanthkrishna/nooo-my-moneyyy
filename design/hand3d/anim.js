@@ -92,9 +92,18 @@ function noteTexture() {
   const { paper, print } = NOTE_COLOURS;
   g.fillStyle = paper; g.fillRect(0, 0, c.width, c.height);
   g.strokeStyle = print; g.lineWidth = 10; g.strokeRect(18, 18, c.width - 36, c.height - 36);
-  g.fillStyle = print; g.beginPath(); g.ellipse(c.width / 2, c.height / 2, 70, 86, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = paper; g.font = 'bold 64px -apple-system, Helvetica, sans-serif'; g.textBaseline = 'middle';
-  g.fillText('$', c.width / 2 - 18, c.height / 2 + 2);
+  const OVAL = { rx: 70, ry: 86 };
+  g.fillStyle = print; g.beginPath(); g.ellipse(c.width / 2, c.height / 2, OVAL.rx, OVAL.ry, 0, 0, Math.PI * 2); g.fill();
+  // the $ fills 75% of the oval's height, centred on its actual ink (measured, not guessed)
+  const FONT = (px) => `bold ${px}px -apple-system, Helvetica, sans-serif`;
+  g.font = FONT(100);
+  const m100 = g.measureText('$');
+  const px = 100 * (0.75 * 2 * OVAL.ry) / (m100.actualBoundingBoxAscent + m100.actualBoundingBoxDescent);
+  g.font = FONT(px); g.textBaseline = 'alphabetic'; g.textAlign = 'left';
+  const m = g.measureText('$');
+  const inkW = m.actualBoundingBoxLeft + m.actualBoundingBoxRight, inkH = m.actualBoundingBoxAscent + m.actualBoundingBoxDescent;
+  g.fillStyle = paper;
+  g.fillText('$', c.width / 2 - inkW / 2 + m.actualBoundingBoxLeft, c.height / 2 - inkH / 2 + m.actualBoundingBoxAscent);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
