@@ -3,6 +3,12 @@
   "name": "nooo... my moneyyy",
   "version": "0.1.0",
   "description": "Plays a little hand-to-hand money animation whenever you make a purchase online.",
+  "icons": {
+    "16": "assets/icons/icon-16.png",
+    "32": "assets/icons/icon-32.png",
+    "48": "assets/icons/icon-48.png",
+    "128": "assets/icons/icon-128.png"
+  },
   "permissions": [
     "storage",
     "webRequest",
@@ -39,7 +45,12 @@
   ],
   "action": {
     "default_popup": "src/popup.html",
-    "default_title": "nooo... my moneyyy"
+    "default_title": "nooo... my moneyyy",
+    "default_icon": {
+      "16": "assets/icons/icon-16.png",
+      "32": "assets/icons/icon-32.png",
+      "48": "assets/icons/icon-48.png"
+    }
   },
   "web_accessible_resources": [
     {
