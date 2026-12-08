@@ -81,15 +81,19 @@ const curveFn = (us, vs) => {
   };
 };
 
-// Banknote look: a printed face on a thin card.
+// Banknote look: a printed face on a thin card. Greens from the user's reference note icon
+// (#c8e279 lime, #75bd68 green), set a little darker here so they come out matching it under the
+// scene's light.
+export const NOTE_COLOURS = { paper: '#acd069', print: '#55aa54' };
 function noteTexture() {
   const c = document.createElement('canvas');
   c.width = 624; c.height = 264;
   const g = c.getContext('2d');
-  g.fillStyle = '#eef4e2'; g.fillRect(0, 0, c.width, c.height);
-  g.strokeStyle = '#3d7a59'; g.lineWidth = 10; g.strokeRect(18, 18, c.width - 36, c.height - 36);
-  g.fillStyle = '#d3e7c8'; g.beginPath(); g.ellipse(c.width / 2, c.height / 2, 70, 86, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#3d7a59'; g.font = 'bold 64px -apple-system, Helvetica, sans-serif'; g.textBaseline = 'middle';
+  const { paper, print } = NOTE_COLOURS;
+  g.fillStyle = paper; g.fillRect(0, 0, c.width, c.height);
+  g.strokeStyle = print; g.lineWidth = 10; g.strokeRect(18, 18, c.width - 36, c.height - 36);
+  g.fillStyle = print; g.beginPath(); g.ellipse(c.width / 2, c.height / 2, 70, 86, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = paper; g.font = 'bold 64px -apple-system, Helvetica, sans-serif'; g.textBaseline = 'middle';
   g.fillText('$', c.width / 2 - 18, c.height / 2 + 2);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -311,7 +315,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   scene.add(notes);
   const tex = noteTexture();
   const face = new THREE.MeshPhysicalMaterial({ map: tex, roughness: 0.75, sheen: 0.3, sheenColor: 0xffffff });
-  const edge = new THREE.MeshPhysicalMaterial({ color: 0xc9dcbc, roughness: 0.8 });
+  const edge = new THREE.MeshPhysicalMaterial({ color: new THREE.Color(NOTE_COLOURS.print), roughness: 0.8 });
   for (let i = 0; i < NOTES; i++) {
     const k = i - (NOTES - 1) / 2;
     const m = new THREE.Mesh(new THREE.BoxGeometry(NOTE_W, NOTE_H, STACK / NOTES), [edge, edge, edge, edge, face, face]);
