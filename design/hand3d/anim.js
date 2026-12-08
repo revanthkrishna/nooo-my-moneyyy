@@ -278,7 +278,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   // already stretched out sideways as it will be in the grip, so closing only bends it in onto the
   // notes — it never has to swing out round them and come back. It may wait a little further out
   // still (thumbOut) to let the notes in.
-  const WAIT_THUMB = { cmcFlex: -35, cmcAbd: 30, mcp: 6, ip: 8 };
+  const WAIT_THUMB = { cmcFlex: -26, cmcAbd: 30, mcp: 6, ip: 8 };
   const waitPose = (open, thumbOut) => {
     const p = mixPose(OPEN, POSES.hold, open);
     p.thumb = { ...WAIT_THUMB, cmcAbd: WAIT_THUMB.cmcAbd + thumbOut };
