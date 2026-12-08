@@ -55,12 +55,17 @@ The big stores' checkout URLs aren't documented, so only patterns with a source 
 | Kohl's | `/checkout/…` | `/checkout/shopping_cart.jsp` | robots.txt |
 | Chewy | `/app/checkout…` | | robots.txt |
 | Shopify | `/checkouts/…` (`c/`, `cn/`, `co/`, or after the shop id) | `…/thank-you`, `…/thank_you` | Shopify community |
+| Etsy | `/checkout/start…` | | a real checkout (plain `/checkout` path) |
+| Lowe's | `/checkout` | | a real checkout (plain `/checkout` path) |
+| Macy's | `/my/checkout` | `/my-bag` | a real checkout (plain `/checkout` path) |
+| Ulta | `/checkout` | | a real checkout (plain `/checkout` path) |
+| Sephora | `/checkout/…` (e.g. `/checkout/payment`) | | a real checkout (plain `/checkout` path) |
 
-Not found (caught only by a plain `/checkout` path or a card field): Etsy, Lowe's, Apple, Temu, Shein, Macy's, Sephora, Ulta, Newegg.
+Not found (caught only by a plain `/checkout` path or a card field): Temu, Shein, Newegg.
 
 ### After the purchase (switched off)
 
-The extension used to play on order confirmations instead. That code is still there, switched off in `TRIGGERS` in `src/rules.js`: any one strong clue (an analytics `purchase` event, Shopify's thank-you page, a store platform's confirmation URL) or all three weak ones (a "thank-you" URL, confirmation text, an order number).
+The extension used to play on order confirmations instead. That code is still there, switched off in `TRIGGERS` in `src/rules.js` (to switch it back on, also add the `webRequest` permission back to `manifest.json`: it's left out while unused): any one strong clue (an analytics `purchase` event, Shopify's thank-you page, a store platform's confirmation URL) or all three weak ones (a "thank-you" URL, confirmation text, an order number).
 
 ### Known gaps
 
@@ -71,7 +76,7 @@ The extension used to play on order confirmations instead. That code is still th
 
 | File | Role |
 | --- | --- |
-| `manifest.json` | Manifest V3. Permissions: `storage`, `webRequest`, all sites |
+| `manifest.json` | Manifest V3. Permissions: `storage`, `scripting` (the popup's test button), all sites |
 | `src/rules.js` | Pure detection rules: checkout pages, card fields, once per checkout (and the switched-off after-purchase rules), shared by the worker, the content script and the tests |
 | `src/background.js` | Service worker. Keeps each tab's checkout in progress, decides when to play, keeps history |
 | `src/page-hook.js` | Runs in the page's own JS world. Notices the payment sheet opening (and, after-purchase only, `dataLayer` and `Shopify.checkout`) |

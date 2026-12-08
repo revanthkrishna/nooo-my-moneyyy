@@ -63,6 +63,16 @@ test('checkout URLs: the big stores (sourced patterns)', () => {
   assert.equal(store('https://store.example/checkout/order-pay/12/?pay_for_order=true'), 'checkout URL'); // WooCommerce
 });
 
+test('checkout URLs seen on real checkouts, caught by the plain /checkout path', () => {
+  for (const url of [
+    'https://www.etsy.com/checkout/start?cart_id=123',
+    'https://www.lowes.com/checkout',
+    'https://www.macys.com/my/checkout',
+    'https://www.ulta.com/checkout',
+    'https://www.sephora.com/checkout/payment',
+  ]) assert.ok(isCheckoutUrl(url), url);
+});
+
 test('not checkout at the big stores: their carts and confirmations', () => {
   for (const url of [
     'https://www.amazon.com/gp/buy/thankyou/handlers/display.html',

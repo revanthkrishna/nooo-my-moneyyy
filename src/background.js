@@ -188,7 +188,9 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 });
 
 // 2. Analytics / ad-pixel purchase hits leaving the browser (observed, never blocked; after-purchase only).
-if (R.TRIGGERS.afterPurchase) {
+// Needs the "webRequest" permission, which the manifest leaves out while after-purchase is off: add it
+// back to manifest.json when switching TRIGGERS.afterPurchase on.
+if (R.TRIGGERS.afterPurchase && chrome.webRequest) {
   chrome.webRequest.onBeforeRequest.addListener(
     (details) => {
       if (details.tabId < 0) return;

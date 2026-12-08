@@ -11,7 +11,6 @@
   },
   "permissions": [
     "storage",
-    "webRequest",
     "scripting"
   ],
   "host_permissions": [
