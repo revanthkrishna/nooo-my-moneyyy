@@ -10,7 +10,9 @@
 (function () {
   'use strict';
 
-  // Skip if a live copy is already running here (a copy left from an older version has no runtime id).
+  // Run once per page. The manifest injects this once, and nothing else injects it any more, so this
+  // is only a safety net against a second copy; a copy orphaned by an extension update has no
+  // runtime id and doesn't count as live.
   const prev = globalThis.__purchaseHandsContent;
   if (prev && prev.alive()) return;
   globalThis.__purchaseHandsContent = { alive: () => !!(globalThis.chrome && chrome.runtime && chrome.runtime.id) };

@@ -4,7 +4,8 @@
  * Shared by the background service worker (via importScripts), the content
  * script (listed before it in the manifest) and the Node tests (via require).
  * Everything here is pure: it takes URLs / text / request bodies and returns
- * "signals". trigger() decides whether a page's signals should play the animation.
+ * "signals"; checkoutOnPage / checkoutOnSignal decide when a checkout starts (play).
+ * isPurchase is the same decision for the after-purchase signals.
  *
  * The animation plays BEFORE the money goes: when you reach a store's checkout,
  * or a card number field or payment sheet shows up. The old after-purchase rules
@@ -20,7 +21,7 @@
 
   /* ---------- Before the purchase ---------- */
 
-  // Any one of these starts a checkout, which plays the animation once (see nextCheckout).
+  // Any one of these starts a checkout, which plays the animation once (see checkoutOnSignal).
   const CHECKOUT = [
     'checkout_page', // the URL is a checkout step of a known store, platform or a plain /checkout
     'payment_field', // a card number field (or a payment provider's card frame) is on screen
@@ -101,10 +102,6 @@
     if (CARD_AUTOCOMPLETE.test(a.autocomplete || '')) return true;
     if (CARD_NAME.test(a.name || '') || CARD_NAME.test(a.id || '')) return true;
     return CARD_PLACEHOLDER.test(a.placeholder || '') || CARD_PLACEHOLDER.test(a.label || '');
-  }
-
-  function isCheckout(signals) {
-    return signals.some((s) => CHECKOUT.includes(s.type));
   }
 
   /** The site a checkout belongs to: secure1.store.apple.com → apple.com, shop.co.uk stays shop.co.uk. */
@@ -399,7 +396,6 @@
     checkoutSignals,
     paymentFrame,
     isCardField,
-    isCheckout,
     siteKey,
     isCartPage,
     checkoutId,

@@ -1,11 +1,11 @@
-/* Purchase Hands: plays the hand-off animation in the top-right corner.
+/* The overlay: plays the hand-off animation in the top-right corner.
 
    Their hand comes in and waits, asking for the money with a "gimme" curl of its fingers (once as
    it arrives, then every few seconds); yours peeks in at the bottom holding the notes. You give it
    by dragging your hand up to theirs (any upward drag on the triangle, or Enter / Space when it has
    focus); then the hand-off plays and it all slides away. It keeps asking until you give.
    The first time (until you have given once), a "drag to give" hint shows right of the notes after
-   the first few seconds: it fades in low, drifts gently up and fades out, then again after a pause,
+   the first few seconds: it fades in, holds still, moves up and fades out, then again after a pause,
    until you start dragging.
 
    The animation is pre-rendered from the 3D scene in design/hand3d/ (see scripts/render-frames.mjs)
@@ -161,7 +161,7 @@
     try { if (localStore()) localStore().set({ hintLearnt: true }).catch(() => {}); } catch (_) { /* ignore */ }
   }
 
-  let cache = null; // { meta, blobs } — fetched once per page, only when a purchase happens
+  let cache = null; // { meta, blobs } — fetched once per page, only when a checkout starts
   async function load() {
     if (cache) return cache;
     const base = baseURL();

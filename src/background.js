@@ -12,7 +12,7 @@
 importScripts('rules.js');
 
 const R = globalThis.PurchaseHandsRules;
-const DECIDE_DELAY_MS = 700; // wait briefly so a later signal can add the amount
+const DECIDE_DELAY_MS = 700; // after-purchase: wait briefly so a later signal can add the order id
 const SEEN_LIMIT = 500;
 const CONTENT_SIGNAL_TYPES = [
   ...(R.TRIGGERS.beforePurchase ? ['payment_field', 'payment_sheet'] : []),
@@ -92,7 +92,7 @@ async function decide(tabId, s) {
   );
   await chrome.storage.local.set({ seen });
 
-  deliver(tabId, { type: 'celebrate', amount: summary.amount, currency: summary.currency });
+  deliver(tabId, { type: 'celebrate' });
 }
 
 /** Send to the tab's top frame, retrying while its content script loads. */
