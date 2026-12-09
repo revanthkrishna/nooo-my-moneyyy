@@ -19,7 +19,7 @@ It does not read your cookies, your passwords or your browsing history.
 
 The extension keeps a small amount of information on your device, in Chrome's own storage for extensions:
 
-- **The checkout in progress in each tab**, so it plays once per checkout instead of at every step. This is removed when you close the tab or quit Chrome.
+- **The checkout in progress in each tab** (the store and the addresses of that checkout's pages), so it plays once per checkout instead of at every step. This is removed when you close the tab or quit Chrome.
 - **Whether you have already seen the "drag to give" hint**, so it only shows once.
 
 It does not keep a record of the websites you visit or the checkouts you make. Uninstalling the extension deletes all of the information above.
