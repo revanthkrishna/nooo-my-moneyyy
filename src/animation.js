@@ -348,13 +348,18 @@
       return b;
     };
     let wanted = -1;
+    let drawnFrame = -1; // what's on the canvas now, and the glass time it was placed at
+    let drawnBg = NaN;
     const show = (i, tBg) => {
       wanted = i;
+      if (i === drawnFrame && tBg === drawnBg) return Promise.resolve(); // already showing
       return get(i).then((bmp) => {
         if (stopped || !bmp || wanted !== i) return;
         place(tBg, bg); // the glass moves in step with the hands drawn in the frame
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        drawnFrame = i;
+        drawnBg = tBg;
       });
     };
     const prefetch = (from, n, part) => {
