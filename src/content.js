@@ -10,7 +10,9 @@
 (function () {
   'use strict';
 
-  // Skip if a live copy is already running here (a copy left from an older version has no runtime id).
+  // Run once per page. The manifest injects this once, and nothing else injects it any more, so this
+  // is only a safety net against a second copy; a copy orphaned by an extension update has no
+  // runtime id and doesn't count as live.
   const prev = globalThis.__purchaseHandsContent;
   if (prev && prev.alive()) return;
   globalThis.__purchaseHandsContent = { alive: () => !!(globalThis.chrome && chrome.runtime && chrome.runtime.id) };
@@ -66,6 +68,7 @@
   // --- Card fields: checked when the page changes, at most every 700 ms, until one is found ---
   let cardFound = false;
   let cardTimer = null;
+  let cardObserver = null;
 
   function visible(el) {
     if (typeof el.checkVisibility === 'function' && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
@@ -84,7 +87,8 @@
       if (name && visible(f)) return name + ' card field';
     }
     for (const el of document.querySelectorAll('input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=submit]):not([type=button])')) {
-      const attrs = { autocomplete: el.getAttribute('autocomplete'), name: el.name, id: el.id, placeholder: el.placeholder, label: labelOf(el) };
+      // the label is looked up only if the other attributes don't decide it
+      const attrs = { autocomplete: el.getAttribute('autocomplete'), name: el.name, id: el.id, placeholder: el.placeholder, get label() { return labelOf(el); } };
       if (R.isCardField(attrs) && visible(el)) return 'card number field';
     }
     return null;
@@ -92,6 +96,11 @@
 
   function checkCardFields() {
     cardTimer = null;
+    if (!(chrome.runtime && chrome.runtime.id)) {
+      // The extension was updated or removed: this copy is orphaned and can't report, so stop watching.
+      if (cardObserver) cardObserver.disconnect();
+      return;
+    }
     if (cardFound || !document.body) return;
     const found = findCardField();
     if (!found) return;
@@ -106,7 +115,8 @@
   function watchCardFields() {
     if (!R.TRIGGERS.beforePurchase) return;
     soonCheckCardFields();
-    new MutationObserver(soonCheckCardFields).observe(document.documentElement, {
+    cardObserver = new MutationObserver(soonCheckCardFields);
+    cardObserver.observe(document.documentElement, {
       childList: true,
       subtree: true,
       attributes: true,
@@ -141,7 +151,9 @@
         document.addEventListener('visibilitychange', go, { once: true });
         return;
       }
-      Promise.resolve(globalThis.PurchaseHandsAnimation.play()).finally(() => (playing = false));
+      Promise.resolve(globalThis.PurchaseHandsAnimation.play())
+        .finally(() => (playing = false))
+        .catch((e) => log('animation failed', e));
     };
     go();
   }

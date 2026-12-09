@@ -12,6 +12,9 @@
   'use strict';
 
   const TAG = '__purchaseHands';
+  // The after-purchase trigger (rules.js TRIGGERS.afterPurchase, which this page-world script can't
+  // read; a test keeps the two in step). While it's off, window.dataLayer and Shopify aren't watched.
+  const AFTER_PURCHASE = false;
   const PURCHASE_EVENTS = /^(purchase|transaction|order_?complete(d)?|checkout_?complete(d)?)$/i;
 
   function num(v) {
@@ -170,13 +173,15 @@
     watchMethod(window.PaymentRequest, 'show', 'payment sheet');
     watchMethod(window.ApplePaySession, 'begin', 'Apple Pay sheet');
 
-    watchGlobalArray('dataLayer');
-    document.addEventListener('DOMContentLoaded', checkShopify, { once: true });
-    window.addEventListener('load', checkShopify, { once: true });
+    if (AFTER_PURCHASE) {
+      watchGlobalArray('dataLayer');
+      document.addEventListener('DOMContentLoaded', checkShopify, { once: true });
+      window.addEventListener('load', checkShopify, { once: true });
+    }
   }
 
   if (typeof window === 'undefined') {
-    module.exports = { parseDataLayerItem };
+    module.exports = { parseDataLayerItem, AFTER_PURCHASE };
   } else {
     install();
   }

@@ -53,8 +53,7 @@
     {
       "resources": [
         "src/anim/*",
-        "src/anim/frames/*",
-        "assets/fonts/*.woff2"
+        "assets/fonts/mulish-700-drag-to-give.woff2"
       ],
       "matches": [
         "<all_urls>"

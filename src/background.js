@@ -12,7 +12,7 @@
 importScripts('rules.js');
 
 const R = globalThis.PurchaseHandsRules;
-const DECIDE_DELAY_MS = 700; // wait briefly so a later signal can add the amount
+const DECIDE_DELAY_MS = 700; // after-purchase: wait briefly so a later signal can add the order id
 const SEEN_LIMIT = 500;
 const CONTENT_SIGNAL_TYPES = [
   ...(R.TRIGGERS.beforePurchase ? ['payment_field', 'payment_sheet'] : []),
@@ -92,7 +92,7 @@ async function decide(tabId, s) {
   );
   await chrome.storage.local.set({ seen });
 
-  deliver(tabId, { type: 'celebrate', amount: summary.amount, currency: summary.currency });
+  deliver(tabId, { type: 'celebrate' });
 }
 
 /** Send to the tab's top frame, retrying while its content script loads. */
@@ -169,8 +169,11 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   const s = tabs.get(tabId);
   if (s && s.timer) clearTimeout(s.timer);
   tabs.delete(tabId);
-  queues.delete(tabId);
-  chrome.storage.session.remove(checkoutKey(tabId)).catch(() => {});
+  // After any event still being handled for the tab, so that can't save its checkout back afterwards.
+  const last = inOrder(tabId, () => chrome.storage.session.remove(checkoutKey(tabId)).catch(() => {}));
+  last.then(() => {
+    if (queues.get(tabId) === last) queues.delete(tabId);
+  });
 });
 
 // 2. Analytics / ad-pixel purchase hits leaving the browser (observed, never blocked; after-purchase only).
