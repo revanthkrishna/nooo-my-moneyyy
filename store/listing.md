@@ -13,7 +13,7 @@ nooo... my moneyyy
 The store shows the manifest's `description` here, so this replaces it in `manifest.json`.
 
 ```
-brings the feeling of paying with cash for online shopping.
+brings the feeling of paying with cash to online shopping.
 ```
 
 ## Description
