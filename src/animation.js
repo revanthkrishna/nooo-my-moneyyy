@@ -392,6 +392,17 @@
     let hintOver = !hint; // once you start dragging (or give), it's done
     const endHint = () => { if (!hintOver) { hintOver = true; hint.stop(); } };
     let grab = null; // { id, startY } while dragging
+    /* While their hand just waits there's nothing to draw, so the frame loop sleeps until shortly
+       before the next ask or hint is due, then checks every frame again as before (so they start
+       on the same frame). A drag or a key press wakes it at once. */
+    const WAKE_EARLY_MS = 250;
+    let sleeping = null; // the timer while asleep (-1: asleep with nothing due)
+    const wake = () => {
+      if (sleeping === null) return;
+      if (sleeping !== -1) root.clearTimeout(sleeping);
+      sleeping = null;
+      root.requestAnimationFrame(tick);
+    };
 
     const setPhase = (name, now) => { phase = name; since = now; };
     const toWait = (now) => {
@@ -466,6 +477,14 @@
         show(i, P.give.t0 + (i - P.give.start) / meta.fps);
         prefetch(i + 1, 6, P.give);
       }
+      if (phase === 'wait') {
+        const due = Math.min(nextAsk, hintOver ? Infinity : hintAt) - now;
+        if (due === Infinity) { sleeping = -1; return; }
+        if (due > 2 * WAKE_EARLY_MS) {
+          sleeping = root.setTimeout(() => { sleeping = null; root.requestAnimationFrame(tick); }, due - WAKE_EARLY_MS);
+          return;
+        }
+      }
       root.requestAnimationFrame(tick);
     };
 
@@ -478,6 +497,7 @@
       hit.style.cursor = 'grabbing';
       endHint(); // you've found out how: no more hint (even if you let go early)
       setPhase('drag', root.performance.now());
+      wake();
       show(dragFrame(p, P.drag), meta.waitBg);
       // the way up from here, fewer than KEEP_DECODED so the first of them aren't evicted again
       prefetch(dragFrame(p, P.drag), KEEP_DECODED - 2, P.drag);
@@ -506,6 +526,7 @@
         e.preventDefault();
         settleTo = 1;
         setPhase('settle', root.performance.now());
+        wake();
       }
     });
 
