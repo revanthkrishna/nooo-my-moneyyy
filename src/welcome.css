@@ -49,8 +49,52 @@ main {
   text-align: center;
 }
 
+/* Every block sits about 53px from the next, as the eye reads it: between lines of text that's
+   baseline to the top of the short letters (the odd tall letter or descender doesn't count),
+   and from the logo it's the tip of the triangle to the top of the name's letters. Text boxes
+   carry their own leading, so each margin is trimmed to land on that. (Measured with the font
+   loaded; measure again after changing any size.) */
+
+.logo {
+  display: block;
+  width: 184px;
+  height: auto;
+  margin: 0 auto;
+}
+
+h1 {
+  /* 0.35em is the room above the letters at this line height, so the gap holds at any size. */
+  margin: calc(53px - 0.35em) 0 37px;
+  font-size: clamp(2rem, 9vw, 2.5rem);
+  font-weight: 850;
+  letter-spacing: -0.025em;
+  line-height: 1.05;
+}
+
+p {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--soft);
+  text-wrap: balance;
+}
+
+p.signoff {
+  margin-top: 30.5px;
+  font-size: 1.375rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+
+p.signoff span {
+  font-weight: 500;
+  color: var(--faint);
+}
+
 p.feedback {
-  margin: 41px 0 0;
+  margin-top: 33.5px;
   font-size: 0.9375rem;
   font-weight: 500;
   color: var(--faint);
@@ -66,43 +110,6 @@ p.feedback a {
 
 p.feedback a:hover {
   text-decoration-color: currentColor;
-}
-
-.logo {
-  display: block;
-  width: 184px;
-  height: auto;
-  margin: 0 auto 36px;
-}
-
-h1 {
-  margin: 0 0 32px;
-  font-size: clamp(2rem, 9vw, 2.5rem);
-  font-weight: 850;
-  letter-spacing: -0.025em;
-  line-height: 1.05;
-}
-
-p {
-  margin: 0 0 16px;
-  font-size: 1.125rem;
-  font-weight: 500;
-  line-height: 1.6;
-  color: var(--soft);
-  text-wrap: balance;
-}
-
-p.signoff {
-  margin: 40px 0 0;
-  font-size: 1.375rem;
-  font-weight: 800;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-
-p.signoff span {
-  font-weight: 500;
-  color: var(--faint);
 }
 
 @media (prefers-reduced-motion: no-preference) {
