@@ -67,6 +67,10 @@ test('the "drag to give" hint has room right of the notes, inside the overlay, a
   assert.ok(!war.some((r) => r.startsWith('assets/fonts/') && r !== 'assets/fonts/mulish-700-drag-to-give.woff2'));
 });
 
+test('one showing of the hint still lasts 2.25 s', () => {
+  assert.strictEqual(A.HINT_RISE_MS, 2250);
+});
+
 test('overlay size stays within limits', () => {
   assert.strictEqual(A.overlaySize(400), 220);
   assert.strictEqual(A.overlaySize(1200), 288);

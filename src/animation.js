@@ -24,7 +24,8 @@
   const HINT_FONT = 'nooo-my-moneyyy-mulish'; // Mulish (SIL OFL), only the letters of the hint
   const HINT_FONT_FILE = 'assets/fonts/mulish-700-drag-to-give.woff2';
   const HINT_TEXT = 'drag\nto\ngive';
-  const HINT_RISE_MS = 2250; // one showing of the hint: fade in, hold, move up, stop, fade out quickly
+  const HINT_STEPS_MS = [400, 1000, 500, 150, 200]; // one showing of the hint: fade in, hold, move up, stop, fade out quickly
+  const HINT_RISE_MS = HINT_STEPS_MS.reduce((a, b) => a + b, 0);
   const HINT_PAUSE_MS = 3000; // and the gap before the next
   const GIVE_AT = 0.35; // let go past this much of the way up and it goes the rest of the way
   const SETTLE_PER_S = 3; // how fast your hand finishes the way up, or drops back, after you let go
@@ -32,10 +33,14 @@
 
   // Where the frames live: the extension package, or next to this script on a test page.
   const scriptSrc = root.document && root.document.currentScript && root.document.currentScript.src;
+  /** A file in the extension package, or null outside the extension (test pages). */
+  function packageURL(file) {
+    const runtime = root.chrome && root.chrome.runtime;
+    return runtime && typeof runtime.getURL === 'function' ? runtime.getURL(file) : null;
+  }
   function baseURL() {
-    if (root.chrome && root.chrome.runtime && typeof root.chrome.runtime.getURL === 'function') {
-      return root.chrome.runtime.getURL('src/anim/');
-    }
+    const url = packageURL('src/anim/');
+    if (url) return url;
     if (scriptSrc) return new URL('anim/', scriptSrc).href;
     return 'src/anim/';
   }
@@ -97,23 +102,24 @@
     return Math.max(...pts.map(([x, y]) => Math.min(1 - x, y))) + 0.02;
   }
 
+  /** How far `t` is through [a, b], 0 … 1 (a jump at b when the span is empty). */
+  const progress = (t, a, b) => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : t >= b ? 1 : 0);
+
   /** The triangle's offset at `t` seconds: it slides in diagonally from the top-right corner,
       easing to a stop, and slides back out the same way, speeding up as it goes.
       slide = { in: [t0, t1], out: [t0, t1] }; returns [dx, dy] in overlay units. */
   function slideAt(t, slide, dist) {
-    const seg = (a, b) => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : t >= b ? 1 : 0);
     const away = t < slide.out[0]
-      ? Math.pow(1 - seg(slide.in[0], slide.in[1]), 4) // 1 = off the page, 0 = in place
-      : Math.pow(seg(slide.out[0], slide.out[1]), 3);
+      ? Math.pow(1 - progress(t, slide.in[0], slide.in[1]), 4) // 1 = off the page, 0 = in place
+      : Math.pow(progress(t, slide.out[0], slide.out[1]), 3);
     return [away * dist, -away * dist];
   }
 
   /** The triangle's opacity at `t` seconds when it fades in and out in place (smoothly, both ways).
       bg = { in: [t0, t1], out: [t0, t1] }. */
   function fadeAt(t, bg) {
-    const seg = (a, b) => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : t >= b ? 1 : 0);
     const smooth = (u) => u * u * (3 - 2 * u);
-    return t < bg.out[0] ? smooth(seg(bg.in[0], bg.in[1])) : 1 - smooth(seg(bg.out[0], bg.out[1]));
+    return t < bg.out[0] ? smooth(progress(t, bg.in[0], bg.in[1])) : 1 - smooth(progress(t, bg.out[0], bg.out[1]));
   }
 
   /** Where the triangle is and how visible at `t`: bg.motion 'fade' (in place, fading) or 'slide'
@@ -129,10 +135,7 @@
   const frameName = (i) => 'frames/' + String(i).padStart(3, '0') + '.webp';
 
   function fontURL() {
-    if (root.chrome && root.chrome.runtime && typeof root.chrome.runtime.getURL === 'function') {
-      return root.chrome.runtime.getURL(HINT_FONT_FILE);
-    }
-    return new URL('../' + HINT_FONT_FILE, scriptSrc || root.location.href).href;
+    return packageURL(HINT_FONT_FILE) || new URL('../' + HINT_FONT_FILE, scriptSrc || root.location.href).href;
   }
 
   /* The hint's font, handed to the page's font list from the bytes (so the page's CSP for fonts
@@ -184,12 +187,11 @@
      opacity < 1, mask or clip-path, or the blur would only see the overlay itself. All styling goes
      through the CSSOM (element.style), which page CSPs allow, rather than a <style> element. */
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  function makeGlass(doc, size) {
-    const pts = shapePoints();
+  function makeGlass(doc, size, pts, clip) {
     const glass = doc.createElement('div');
     glass.style.cssText =
       'position: absolute; inset: 0; will-change: transform;' +
-      'clip-path: polygon(' + pts.map(([x, y]) => (x * 100).toFixed(2) + '% ' + (y * 100).toFixed(2) + '%').join(', ') + ');' +
+      'clip-path: ' + clip + ';' +
       'background:' +
       ' radial-gradient(90% 70% at 88% 8%, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0) 60%),' +
       ' linear-gradient(225deg, rgba(104, 114, 128, 0.68), rgba(52, 60, 72, 0.8));' +
@@ -240,7 +242,10 @@
       `all: initial; position: fixed; top: 0; right: 0; width: ${size}px; height: ${size}px;` +
       'z-index: 2147483647; pointer-events: none; contain: strict;';
     const shadow = host.attachShadow({ mode: 'closed' });
-    const { glass, rim, place } = makeGlass(doc, size);
+    // the triangle, for the glass and for what you can grab
+    const pts = shapePoints();
+    const clip = 'polygon(' + pts.map(([x, y]) => (x * 100).toFixed(2) + '% ' + (y * 100).toFixed(2) + '%').join(', ') + ')';
+    const { glass, rim, place } = makeGlass(doc, size, pts, clip);
     const canvas = doc.createElement('canvas');
     canvas.width = px;
     canvas.height = px;
@@ -251,7 +256,7 @@
     hit.style.cssText =
       'position: absolute; inset: 0; pointer-events: none; cursor: grab; touch-action: none; outline: none;' +
       '-webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;' +
-      'clip-path: polygon(' + shapePoints().map(([x, y]) => (x * 100).toFixed(2) + '% ' + (y * 100).toFixed(2) + '%').join(', ') + ');';
+      'clip-path: ' + clip + ';';
     hit.setAttribute('role', 'button');
     hit.setAttribute('aria-label', 'drag your hand up to hand over the money');
     shadow.append(glass, rim, canvas, hit);
@@ -283,8 +288,7 @@
       // quickly fades away
       rise: () => {
         if (typeof text.animate !== 'function') { text.style.opacity = '1'; return; }
-        const ms = [400, 1000, 500, 150, 200]; // fade in, hold, move up, stop, fade out
-        const offset = (n) => ms.slice(0, n).reduce((a, b) => a + b, 0) / HINT_RISE_MS;
+        const offset = (n) => HINT_STEPS_MS.slice(0, n).reduce((a, b) => a + b, 0) / HINT_RISE_MS;
         text.animate([
           at(0, 0, 0, 'ease-out'),
           at(0, 1, offset(1)),
@@ -519,6 +523,6 @@
     return done;
   }
 
-  root.PurchaseHandsAnimation = { play, frameAt, dragProgress, dragFrame, GIVE_AT, overlaySize, SHAPE, shapePoints, slideDistance, slideAt, fadeAt, backgroundAt };
+  root.PurchaseHandsAnimation = { play, HINT_RISE_MS, frameAt, dragProgress, dragFrame, GIVE_AT, overlaySize, SHAPE, shapePoints, slideDistance, slideAt, fadeAt, backgroundAt };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.PurchaseHandsAnimation;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
