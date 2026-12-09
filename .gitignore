@@ -5,6 +5,7 @@ dist/
 *.crx
 *.pem
 .env
-design/out/
+design/out/*
+!design/out/iterations/
 design/reference/
 design/hand3d/models/
