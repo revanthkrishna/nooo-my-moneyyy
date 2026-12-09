@@ -449,7 +449,9 @@
         else { show(i, meta.waitBg); prefetch(i + 1, 4, P.beckon); }
       }
       if (phase === 'settle') {
-        const step = (SETTLE_PER_S * ms()) / 1000;
+        // never backwards: letting go stamps the event's clock, which can be a little later than
+        // this frame's, so the first frame of a settle can come out slightly negative
+        const step = (SETTLE_PER_S * Math.max(0, ms())) / 1000;
         since = now;
         p = settleTo > p ? Math.min(settleTo, p + step) : Math.max(settleTo, p - step);
         show(dragFrame(p, P.drag), meta.waitBg);
