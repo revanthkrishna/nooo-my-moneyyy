@@ -3,6 +3,7 @@
   "name": "nooo... my moneyyy",
   "version": "0.1.0",
   "description": "brings the feeling of paying with cash for online shopping.",
+  "minimum_chrome_version": "111",
   "icons": {
     "16": "assets/icons/icon-16.png",
     "32": "assets/icons/icon-32.png",
