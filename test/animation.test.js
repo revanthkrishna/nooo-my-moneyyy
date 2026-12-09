@@ -147,6 +147,6 @@ test('the welcome page opens on install and ships its logo and font', () => {
     assert.ok(fs.existsSync(path.join(root, 'src', ref)), `${ref} exists`);
   }
   assert.match(html, /happy <span>\(not\)<\/span>shopping!/);
-  assert.match(html, /<footer>got feedback\? <a href="mailto:[^"@]+@[^"]+">email me<\/a><\/footer>/);
+  assert.match(html, /<p class="feedback">got feedback\? <a href="mailto:[^"@]+@[^"]+">email me<\/a><\/p>/);
   assert.doesNotMatch(html, /<script/, 'no script, so nothing for the page CSP to block');
 });
