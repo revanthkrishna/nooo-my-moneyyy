@@ -139,34 +139,62 @@
 
   /*
    * One checkout plays once. Per tab, `state` remembers the checkout in progress:
-   *   { site, id, pageUrl, pageCheckout, ended }
+   *   { site, id, pageUrl, pageCheckout, ended, done, pages, at }
    * - Moving between checkout steps, reloading, going back to the cart, or a detour to another
    *   site (PayPal, the bank's card check) keeps the same checkout: no replay.
    * - Leaving it for an ordinary page of the same store (the order confirmation, a product,
    *   the home page) ends it, so the next checkout plays again. So does a new checkout id.
+   * - Except coming back to one of its own pages (where it had a signal) within RESUME_MS, before
+   *   reaching an order confirmation: that's the same checkout picked up again. Some stores' steps
+   *   aren't recognisable from the URL, so stepping back to one (shipping) and on again (payment)
+   *   looks like leaving and coming back.
    */
+  const RESUME_MS = 30 * 60 * 1000;
+  const MAX_PAGES = 20;
+
+  /** A page of a checkout, for coming back to it: the address without the query or #fragment. */
+  function pageKey(url) {
+    const u = parseUrl(url);
+    return u ? u.origin + u.pathname.replace(/\/+$/, '') : '';
+  }
 
   /** The tab moved to `url`. Closes out the page it was on. */
   function checkoutOnPage(state, url) {
     if (!state) return null;
     const left = state.pageUrl;
     const plain = left && siteKey(left) === state.site && !state.pageCheckout && !isCartPage(left);
+    const confirmation = siteKey(url) === state.site && urlSignals(url).length > 0;
     return {
       ...state,
       ended: state.ended || plain,
+      done: !!state.done || confirmation,
       pageUrl: url,
       pageCheckout: checkoutSignals(url).length > 0,
     };
   }
 
-  /** A checkout signal on `url`. Returns the new state and whether this is a new checkout (play). */
-  function checkoutOnSignal(state, url) {
+  /** A checkout signal on `url` at time `now`. Returns the new state and whether this is a new
+      checkout (play). */
+  function checkoutOnSignal(state, url, now = Date.now()) {
     const site = siteKey(url);
     const id = checkoutId(url);
-    const same = !!state && !state.ended && state.site === site && !(id && state.id && id !== state.id);
+    const page = pageKey(url);
+    const resumed = !!state && state.ended && !state.done && Array.isArray(state.pages) &&
+      state.pages.includes(page) && now - state.at < RESUME_MS;
+    const same = !!state && (!state.ended || resumed) && state.site === site && !(id && state.id && id !== state.id);
+    const pages = same && Array.isArray(state.pages) ? state.pages.filter((p) => p !== page) : [];
     return {
       play: !same,
-      state: { site, id: id || (same ? state.id : null), pageUrl: url, pageCheckout: true, ended: false },
+      state: {
+        site,
+        id: id || (same ? state.id : null),
+        pageUrl: url,
+        pageCheckout: true,
+        ended: false,
+        done: false,
+        pages: [...pages, page].slice(-MAX_PAGES),
+        at: now,
+      },
     };
   }
 

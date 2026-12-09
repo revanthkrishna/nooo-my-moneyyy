@@ -232,3 +232,45 @@ test('pages that aren\'t a checkout never play', () => {
     'https://store.example/checkout/thank-you',
   ]), 0);
 });
+
+test('one checkout plays once: back a step the URL doesn\'t give away, and on to payment again', () => {
+  assert.equal(journey([
+    'https://store.example/buy/shipping',
+    'https://store.example/buy/payment',
+    { signal: 'payment_field', url: 'https://store.example/buy/payment' },
+    'https://store.example/buy/shipping',
+    'https://store.example/buy/payment?step=2',
+    { signal: 'payment_field', url: 'https://store.example/buy/payment?step=2' },
+  ]), 1);
+});
+
+test('after an order confirmation, the same payment page is a new checkout', () => {
+  assert.equal(journey([
+    'https://store.example/buy/payment',
+    { signal: 'payment_field', url: 'https://store.example/buy/payment' },
+    'https://store.example/buy/thank-you',
+    'https://store.example/products/socks',
+    'https://store.example/buy/payment',
+    { signal: 'payment_field', url: 'https://store.example/buy/payment' },
+  ]), 2);
+});
+
+test('a checkout page it never reached, after leaving, is a new checkout', () => {
+  assert.equal(journey([
+    'https://store.example/buy/payment',
+    { signal: 'payment_field', url: 'https://store.example/buy/payment' },
+    'https://store.example/products/socks',
+    'https://store.example/order/review',
+    { signal: 'payment_field', url: 'https://store.example/order/review' },
+  ]), 2);
+});
+
+test('coming back to a checkout\'s page counts only within half an hour', () => {
+  const pay = 'https://store.example/buy/payment';
+  const t = 1_000_000;
+  let state = R.checkoutOnSignal(null, pay, t).state;
+  state = R.checkoutOnPage(state, 'https://store.example/products/socks');
+  state = R.checkoutOnPage(state, pay);
+  assert.equal(R.checkoutOnSignal(state, pay, t + 29 * 60e3).play, false);
+  assert.equal(R.checkoutOnSignal(state, pay, t + 31 * 60e3).play, true);
+});
