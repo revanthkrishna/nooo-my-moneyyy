@@ -143,9 +143,10 @@ test('the welcome page opens on install and ships its logo and font', () => {
   assert.match(bg, /OnInstalledReason\.INSTALL[\s\S]{0,200}welcome\.html/, 'opens only on a fresh install');
   const html = fs.readFileSync(path.join(root, 'src/welcome.html'), 'utf8');
   const css = fs.readFileSync(path.join(root, 'src/welcome.css'), 'utf8');
-  for (const ref of [...html.matchAll(/(?:src|href)="([^"]+)"/g), ...css.matchAll(/url\('([^']+)'\)/g)].map((m) => m[1])) {
+  for (const ref of [...html.matchAll(/(?:src|href)="([^"]+)"/g), ...css.matchAll(/url\('([^']+)'\)/g)].map((m) => m[1]).filter((ref) => !ref.startsWith('mailto:'))) {
     assert.ok(fs.existsSync(path.join(root, 'src', ref)), `${ref} exists`);
   }
   assert.match(html, /happy <span>\(not\)<\/span>shopping!/);
+  assert.match(html, /<footer>got feedback\? <a href="mailto:[^"@]+@[^"]+">email me<\/a><\/footer>/);
   assert.doesNotMatch(html, /<script/, 'no script, so nothing for the page CSP to block');
 });
