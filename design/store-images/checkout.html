@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- An invented shop's checkout, staged for the store screenshot (design/store-images/render.mjs).
+     The URL ends in /checkout.html and it has a card field, so the real extension plays on it. -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Checkout · oak &amp; ember</title>
+  <style>
+    :root { --ink: #1f2328; --soft: #5b616b; --line: #e4e1db; --paper: #ffffff; --tint: #f8f6f2; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+    header { display: flex; align-items: center; gap: 14px; height: 68px; padding: 0 48px; border-bottom: 1px solid var(--line); }
+    .mark { font: 600 20px/1 Georgia, 'Times New Roman', serif; letter-spacing: 0.01em; }
+    .crumbs { color: var(--soft); font-size: 13px; }
+    .crumbs b { color: var(--ink); font-weight: 600; }
+    .wrap { display: grid; grid-template-columns: 1fr 340px; gap: 48px; padding: 32px 48px; }
+    h2 { font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--soft); margin: 0 0 10px; }
+    section + section { margin-top: 26px; }
+    .field { height: 44px; border: 1px solid var(--line); border-radius: 8px; padding: 0 14px; display: flex; align-items: center; font-size: 15px; width: 100%; background: #fff; color: var(--ink); }
+    input.field { font: inherit; outline: none; }
+    input.field::placeholder { color: #9aa0a8; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+    .muted { color: #9aa0a8; }
+    .addr { border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 14px; color: var(--soft); }
+    .addr strong { color: var(--ink); font-weight: 600; }
+    .card { border: 1.5px solid #2b6be3; box-shadow: 0 0 0 3px rgba(43, 107, 227, 0.14); }
+    button { margin-top: 18px; width: 100%; height: 50px; border: 0; border-radius: 8px; background: #1f2328; color: #fff; font: 600 16px/1 inherit; font-family: inherit; }
+    aside { background: var(--tint); border: 1px solid var(--line); border-radius: 12px; padding: 22px 22px 18px; align-self: start; margin-top: 168px; } /* below the overlay */
+    .item { display: grid; grid-template-columns: 52px 1fr auto; gap: 12px; align-items: center; padding: 8px 0; }
+    .thumb { width: 52px; height: 52px; border-radius: 8px; border: 1px solid rgba(0, 0, 0, 0.06); }
+    .t1 { background: linear-gradient(160deg, #e9c99a, #c79a5b); }
+    .t2 { background: linear-gradient(160deg, #d9d5cc, #a9a398); }
+    .t3 { background: linear-gradient(160deg, #efe6d6, #d8c8ab); }
+    .name { font-size: 14px; font-weight: 600; }
+    .opt { font-size: 13px; color: var(--soft); }
+    .price { font-size: 14px; font-variant-numeric: tabular-nums; }
+    .sum { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 12px; font-size: 14px; }
+    .sum div { display: flex; justify-content: space-between; padding: 3px 0; color: var(--soft); }
+    .sum .total { color: var(--ink); font-weight: 700; font-size: 17px; padding-top: 10px; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="mark">oak &amp; ember</span>
+    <span class="crumbs">Cart › Information › <b>Payment</b></span>
+  </header>
+  <div class="wrap">
+    <main>
+      <section>
+        <h2>Contact</h2>
+        <div class="field">alex@example.com</div>
+      </section>
+      <section>
+        <h2>Deliver to</h2>
+        <div class="addr"><strong>Alex Rivera</strong> · 214 Maple Street, Portland, OR 97205 · Standard (3–5 days)</div>
+      </section>
+      <section>
+        <h2>Payment</h2>
+        <input class="field card" name="cardnumber" autocomplete="cc-number" inputmode="numeric" placeholder="Card number">
+        <div class="row">
+          <div class="field muted">MM / YY</div>
+          <div class="field muted">Security code</div>
+        </div>
+        <button type="button">Pay $159.84</button>
+      </section>
+    </main>
+    <aside>
+      <div class="item"><span class="thumb t1"></span><span><span class="name">Hand-poured candle</span><br><span class="opt">Cedar &amp; smoke</span></span><span class="price">$38.00</span></div>
+      <div class="item"><span class="thumb t2"></span><span><span class="name">Stoneware mugs</span><br><span class="opt">Set of 2 · Ash</span></span><span class="price">$46.00</span></div>
+      <div class="item"><span class="thumb t3"></span><span><span class="name">Linen throw</span><br><span class="opt">Oat</span></span><span class="price">$64.00</span></div>
+      <div class="sum">
+        <div><span>Subtotal</span><span>$148.00</span></div>
+        <div><span>Shipping</span><span>Free</span></div>
+        <div><span>Tax</span><span>$11.84</span></div>
+        <div class="total"><span>Total</span><span>$159.84</span></div>
+      </div>
+    </aside>
+  </div>
+</body>
+</html>
