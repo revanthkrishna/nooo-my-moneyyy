@@ -1,7 +1,7 @@
 import os, sys, subprocess, html, datetime
 root = sys.argv[1]; repo = sys.argv[2]
 IMG = ('.png', '.jpg', '.jpeg', '.webp', '.gif')
-days = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)))
+days = sorted(d for d in os.listdir(root) if os.path.isdir(os.path.join(root, d)) and d[:1].isdigit())
 parts = []
 total = 0
 for day in days:

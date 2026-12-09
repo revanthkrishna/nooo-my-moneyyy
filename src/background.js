@@ -19,9 +19,13 @@ const CONTENT_SIGNAL_TYPES = [
   ...(R.TRIGGERS.afterPurchase ? ['analytics_purchase', 'shopify_checkout', 'confirmation_text', 'order_number'] : []),
 ];
 
-// Earlier versions kept a list of recent checkouts for a testing popup; nothing shows it any more,
-// so it's not kept, and an old copy is deleted.
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  // The welcome page, once, on a fresh install (not on updates or reloads).
+  if (reason === chrome.runtime.OnInstalledReason.INSTALL) {
+    chrome.tabs.create({ url: chrome.runtime.getURL('src/welcome.html') }).catch(() => {});
+  }
+  // Earlier versions kept a list of recent checkouts for a testing popup; nothing shows it any
+  // more, so it's not kept, and an old copy is deleted.
   chrome.storage.local.remove('history').catch(() => {});
 });
 
