@@ -34,4 +34,4 @@ If the extension's handling of information changes, this policy will be updated 
 
 ## Contact
 
-Questions about this policy: [contact link or email]
+Questions about this policy: [revk44@gmail.com](mailto:revk44@gmail.com)
