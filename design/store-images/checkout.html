@@ -37,6 +37,15 @@
     .sum { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 12px; font-size: 14px; }
     .sum div { display: flex; justify-content: space-between; padding: 3px 0; color: var(--soft); }
     .sum .total { color: var(--ink); font-weight: 700; font-size: 17px; padding-top: 10px; }
+    /* dark, for the store screenshots */
+    @media (prefers-color-scheme: dark) {
+      :root { --ink: #eceef1; --soft: #a1a7b0; --line: #2e333b; --paper: #17191d; --tint: #1e2127; }
+      .field { background: #1b1e23; }
+      input.field::placeholder, .muted { color: #6f7680; }
+      .card { border: 1px solid var(--line); box-shadow: none; }
+      button { background: #eceef1; color: #17191d; }
+      .thumb { border-color: rgba(255, 255, 255, 0.06); }
+    }
   </style>
 </head>
 <body>
