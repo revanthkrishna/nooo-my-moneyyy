@@ -20,18 +20,20 @@ function contentScript() {
     document: { readyState: 'loading', addEventListener: () => {} },
     location: { href: 'https://shop.example/product' },
     console: { debug: () => {} },
+    setTimeout: () => 0,
     chrome: {
       runtime: {
         id: 'x',
         sendMessage: (msg) => (sent.push(plain(msg)), Promise.resolve()),
-        onMessage: { addListener: () => {} },
+        onMessage: { addListener: (fn) => (handlers.runtime = fn) },
       },
     },
   });
   vm.runInContext(fs.readFileSync(path.join(SRC, 'rules.js'), 'utf8'), ctx);
   vm.runInContext(fs.readFileSync(path.join(SRC, 'content.js'), 'utf8'), ctx);
   const post = (data, source = window) => handlers.message({ data, source });
-  return { sent, post, window };
+  const fromWorker = (msg) => handlers.runtime(msg, {}, () => {});
+  return { sent, post, window, fromWorker };
 }
 
 const fromHook = (signal) => ({ __purchaseHands: true, type: 'signal', signal });
@@ -71,4 +73,12 @@ test('isCardField reads the label only when the other attributes leave it open',
   assert.ok(R.isCardField(attrs({ name: 'pan' }, 'Card number')));
   assert.ok(!R.isCardField(attrs({ name: 'email' }, 'Email')));
   assert.strictEqual(reads, 2);
+});
+
+test('a single-page app changing its URL lets a signal be sent again (the worker decides)', () => {
+  const c = contentScript();
+  c.post(fromHook({ type: 'payment_sheet', detail: 'payment sheet' }));
+  c.fromWorker({ type: 'rescan' });
+  c.post(fromHook({ type: 'payment_sheet', detail: 'payment sheet' }));
+  assert.strictEqual(c.sent.length, 2);
 });

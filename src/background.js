@@ -92,7 +92,26 @@ async function decide(tabId, s) {
   );
   await chrome.storage.local.set({ seen });
 
+  play(tabId);
+}
+
+/* A play isn't done until the page starts showing it. If the tab moves on first (a script
+   redirect right after the signal, so the page that got it is unloading), the next page gets it,
+   as long as that's within a few seconds. The content script says 'played' when it starts. */
+const HANDOFF_MS = 8000;
+const unplayed = new Map(); // tabId -> when its play was asked for
+
+function play(tabId) {
+  unplayed.set(tabId, Date.now());
   deliver(tabId, { type: 'celebrate' });
+}
+
+/** The tab moved to a new page: hand on a play its last page didn't get to show. */
+function handOnPlay(tabId) {
+  const at = unplayed.get(tabId);
+  if (at === undefined) return;
+  if (Date.now() - at > HANDOFF_MS) unplayed.delete(tabId);
+  else deliver(tabId, { type: 'celebrate' });
 }
 
 /** Send to the tab's top frame, retrying while its content script loads. */
@@ -136,11 +155,10 @@ function checkoutPage(tabId, url) {
 
 /** A checkout signal (call inside inOrder). Plays if it starts a new checkout. */
 async function checkoutSignal(tabId, url, signal) {
-  const { state, play } = R.checkoutOnSignal(await loadCheckout(tabId), url);
+  const { state, play: isNew } = R.checkoutOnSignal(await loadCheckout(tabId), url);
   await saveCheckout(tabId, state);
-  log('tab', tabId, signal.type, signal.detail || '', play ? '→ new checkout, play' : '(same checkout)');
-  if (!play) return;
-  deliver(tabId, { type: 'celebrate' });
+  log('tab', tabId, signal.type, signal.detail || '', isNew ? '→ new checkout, play' : '(same checkout)');
+  if (isNew) play(tabId);
 }
 
 function requestBodyText(body) {
@@ -160,6 +178,7 @@ function requestBodyText(body) {
 // 1. Page URL changes (full loads and single-page-app route changes).
 chrome.tabs.onUpdated.addListener((tabId, info) => {
   if (!info.url) return;
+  inOrder(tabId, () => handOnPlay(tabId));
   if (R.TRIGGERS.beforePurchase) checkoutPage(tabId, info.url);
   if (R.TRIGGERS.afterPurchase) resetTab(tabId, info.url);
   chrome.tabs.sendMessage(tabId, { type: 'rescan' }, { frameId: 0 }).catch(() => {});
@@ -169,6 +188,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   const s = tabs.get(tabId);
   if (s && s.timer) clearTimeout(s.timer);
   tabs.delete(tabId);
+  unplayed.delete(tabId);
   // After any event still being handled for the tab, so that can't save its checkout back afterwards.
   const last = inOrder(tabId, () => chrome.storage.session.remove(checkoutKey(tabId)).catch(() => {}));
   last.then(() => {
@@ -193,6 +213,10 @@ if (R.TRIGGERS.afterPurchase && chrome.webRequest) {
 
 // 3. Signals from the content script in the page's top frame.
 chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (msg && msg.type === 'played' && sender.tab && sender.frameId === 0) {
+    unplayed.delete(sender.tab.id);
+    return;
+  }
   if (!msg || msg.type !== 'signal' || !sender.tab || sender.frameId !== 0) return;
   const signal = msg.signal || {};
   if (!CONTENT_SIGNAL_TYPES.includes(signal.type)) return;

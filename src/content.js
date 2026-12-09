@@ -151,6 +151,11 @@
         document.addEventListener('visibilitychange', go, { once: true });
         return;
       }
+      try {
+        chrome.runtime.sendMessage({ type: 'played' }).catch(() => {}); // the worker can stop handing it on
+      } catch (e) {
+        // orphaned
+      }
       Promise.resolve(globalThis.PurchaseHandsAnimation.play())
         .finally(() => (playing = false))
         .catch((e) => log('animation failed', e));
@@ -164,7 +169,9 @@
       playWhenShowing();
       sendResponse({ ok: true });
     } else if (msg.type === 'rescan') {
-      // Single-page app changed its URL; look at the new "page".
+      // Single-page app changed its URL; look at the new "page". Signals it already sent may count
+      // again here (back at a page after a finished checkout); the worker decides whether to play.
+      sent.clear();
       cardFound = false;
       soonCheckCardFields();
       scheduleScans();

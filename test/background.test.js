@@ -119,3 +119,22 @@ test('closing a tab forgets its checkout, even with an event still being handled
   await settle();
   assert.strictEqual(w.celebrations().length, 2);
 });
+
+test('a play the page never showed is handed to the next page (a script redirect)', async () => {
+  const w = worker();
+  w.listeners.message(signal('payment_field'), sender());
+  await settle();
+  w.listeners.updated(1, { url: 'https://shop.example/checkout/pay' });
+  await settle();
+  assert.strictEqual(w.celebrations().length, 2);
+});
+
+test('once the page says it played, the next page gets nothing', async () => {
+  const w = worker();
+  w.listeners.message(signal('payment_field'), sender());
+  await settle();
+  w.listeners.message({ type: 'played' }, sender());
+  w.listeners.updated(1, { url: 'https://shop.example/checkout/pay' });
+  await settle();
+  assert.strictEqual(w.celebrations().length, 1);
+});
