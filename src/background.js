@@ -169,8 +169,11 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   const s = tabs.get(tabId);
   if (s && s.timer) clearTimeout(s.timer);
   tabs.delete(tabId);
-  queues.delete(tabId);
-  chrome.storage.session.remove(checkoutKey(tabId)).catch(() => {});
+  // After any event still being handled for the tab, so that can't save its checkout back afterwards.
+  const last = inOrder(tabId, () => chrome.storage.session.remove(checkoutKey(tabId)).catch(() => {}));
+  last.then(() => {
+    if (queues.get(tabId) === last) queues.delete(tabId);
+  });
 });
 
 // 2. Analytics / ad-pixel purchase hits leaving the browser (observed, never blocked; after-purchase only).

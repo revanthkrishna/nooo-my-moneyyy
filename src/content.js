@@ -149,7 +149,9 @@
         document.addEventListener('visibilitychange', go, { once: true });
         return;
       }
-      Promise.resolve(globalThis.PurchaseHandsAnimation.play()).finally(() => (playing = false));
+      Promise.resolve(globalThis.PurchaseHandsAnimation.play())
+        .finally(() => (playing = false))
+        .catch((e) => log('animation failed', e));
     };
     go();
   }

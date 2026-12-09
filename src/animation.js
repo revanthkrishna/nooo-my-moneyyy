@@ -158,7 +158,7 @@
     try { return !!(localStore() && (await localStore().get('hintLearnt')).hintLearnt); } catch (_) { return false; }
   }
   function learnHint() {
-    try { if (localStore()) localStore().set({ hintLearnt: true }); } catch (_) { /* ignore */ }
+    try { if (localStore()) localStore().set({ hintLearnt: true }).catch(() => {}); } catch (_) { /* ignore */ }
   }
 
   let cache = null; // { meta, blobs } — fetched once per page, only when a purchase happens
