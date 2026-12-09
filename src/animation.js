@@ -468,7 +468,8 @@
       endHint(); // you've found out how: no more hint (even if you let go early)
       setPhase('drag', root.performance.now());
       show(dragFrame(p, P.drag), meta.waitBg);
-      prefetch(P.drag.start, P.drag.count, P.drag);
+      // the way up from here, fewer than KEEP_DECODED so the first of them aren't evicted again
+      prefetch(dragFrame(p, P.drag), KEEP_DECODED - 2, P.drag);
     };
     const moveDrag = (e) => {
       if (!grab || e.pointerId !== grab.id) return;
