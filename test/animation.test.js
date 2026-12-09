@@ -63,7 +63,8 @@ test('the "drag to give" hint has room right of the notes, inside the overlay, a
   assert.ok(fs.existsSync(path.join(root, 'assets/fonts/mulish-700-drag-to-give.woff2')));
   assert.ok(fs.existsSync(path.join(root, 'assets/fonts/OFL-Mulish.txt')), 'the font licence ships with it');
   const war = manifest.web_accessible_resources.flatMap((w) => w.resources);
-  assert.ok(war.includes('assets/fonts/*.woff2'));
+  assert.ok(war.includes('assets/fonts/mulish-700-drag-to-give.woff2'), 'only the hint font is exposed to pages');
+  assert.ok(!war.some((r) => r.startsWith('assets/fonts/') && r !== 'assets/fonts/mulish-700-drag-to-give.woff2'));
 });
 
 test('overlay size stays within limits', () => {
@@ -77,7 +78,7 @@ test('the manifest loads the player and exposes the frames to pages', () => {
   assert.ok(scripts.includes('src/animation.js'));
   for (const s of scripts) assert.ok(fs.existsSync(path.join(root, s)), s + ' missing');
   const war = manifest.web_accessible_resources.flatMap((w) => w.resources);
-  assert.ok(war.includes('src/anim/*') && war.includes('src/anim/frames/*'));
+  assert.ok(war.includes('src/anim/*'), 'anim.json and the frames under it (a * matches across folders)');
 });
 
 test('the glass background is a Reuleaux triangle: the same width in every direction', () => {
