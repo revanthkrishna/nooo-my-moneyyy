@@ -23,14 +23,17 @@
 // Big renders of the hand on white, posed like the reference emoji (raised hand, fist, thumbs up),
 // to judge the finger joints, the shading and the colour up close. ?skin=… picks a tone.
 import * as THREE from 'three';
-import { CartoonHand, addLights, setupRenderer } from './cartoon.js';
+import { CartoonHand } from './cartoon.js';
+import { createStudio } from './studio.js';
 
 const params = new URLSearchParams(location.search);
 const PX = 880;
-const gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+const gl = new THREE.WebGLRenderer({ alpha: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);
 gl.setSize(PX, PX);
-setupRenderer(gl);
+const studio = createStudio(gl, { size: PX, box: 0.2, quality: Number(params.get('quality') || 1) });
+// lit as in the animation, where the camera looks down at 45°: the hand is turned to match
+const tilt = new THREE.Group(); tilt.rotation.x = -Math.PI / 4;
 
 const SHOTS = [
   { name: 'Raised hand (palm)', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { cmcAbd: 40 } }, rot: [0.05, Math.PI + 0.1, 0], pos: [0, -0.085, 0] },
@@ -53,22 +56,19 @@ const ONLY = params.get('shot')?.split(',').map(Number);
 if (ONLY) document.head.insertAdjacentHTML('beforeend', `<style>#grid { grid-template-columns: repeat(${ONLY.length}, ${PX}px); } canvas { width: ${PX}px; height: ${PX}px; }</style>`);
 for (const s of SHOTS.filter((_, i) => !ONLY || ONLY.includes(i))) {
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color(0xffffff);
-  addLights(scene, { shadowBox: 0.2, target: new THREE.Vector3(0, 0, 0), renderer: gl });
-  scene.add(hand.holder);
+  tilt.add(hand.holder); scene.add(tilt);
   const t0 = performance.now();
   hand.setPose(s.pose);
   t += performance.now() - t0;
   hand.holder.rotation.set(...s.rot);
   hand.holder.position.set(...s.pos);
   const cam = new THREE.PerspectiveCamera(30, 1, 0.05, 5);
-  cam.position.set(0, 0, 0.5); cam.lookAt(0, 0, 0);
-  gl.render(scene, cam);
+  cam.position.set(0, 0.5 * Math.SQRT1_2, 0.5 * Math.SQRT1_2); cam.lookAt(0, 0, 0);
+  studio.render(scene, cam);
   const c = document.createElement('canvas'); c.width = c.height = PX;
-  c.getContext('2d').drawImage(gl.domElement, 0, 0);
+  const g2 = c.getContext('2d'); g2.fillStyle = '#fff'; g2.fillRect(0, 0, PX, PX); g2.drawImage(gl.domElement, 0, 0);
   const fig = document.createElement('figure'); const cap = document.createElement('figcaption');
   cap.textContent = s.name; fig.append(c, cap); grid.append(fig);
-  scene.remove(hand.holder);
 }
 // ?measure: average colour of the skin in the first shot (not white, not the blue sleeve), and its shadow end
 {

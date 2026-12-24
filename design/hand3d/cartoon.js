@@ -1,10 +1,8 @@
 /* A chunky cartoon hand, built in code (no model file), with joints that move like a real hand's.
 
-   Look: the 3D emoji hands — smooth, even finger tubes (no bulges at the joints) that blend into a
-   rounded palm, one plain sleeve; soft light, warm orange in the creases and towards the edges.
-   The surface is one shape (a signed-distance field) turned into a mesh with marching cubes
-   whenever the pose changes; the creases' shading (ambient occlusion) is worked out from the same
-   field and stored in the mesh's vertex colours.
+   Look: the 3D emoji hands. The shape is a sculpted hand made from the 🖐 reference (bake-hand.mjs →
+   hand-mesh.js); skin.js bends it with the joints below, so fingers curve and keep their thickness.
+   One plain sleeve. studio.js lights and colours it.
 
    Joints (right hand; back of the hand faces +Z, fingers point +Y, thumb on the −X side):
      fingers — knuckle (MCP): bends forward −25…90°, spreads ±18°
@@ -13,34 +11,58 @@
                middle (MCP): hinge −10…60°     tip (IP): hinge −20…85°
    A pose can only say how far each joint bends, so twisted or backwards fingers can't happen. */
 import * as THREE from 'three';
-import { MarchingCubes } from 'three/addons/objects/MarchingCubes.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createSkin } from './skin.js';
 
 const deg = THREE.MathUtils.degToRad;
 export const FINGERS = ['index', 'middle', 'ring', 'pinky'];
 export const LIMITS = {
   mcp: [-25, 90], spread: [-18, 18], pip: [0, 105], dip: [0, 80],
-  cmcFlex: [-35, 60], cmcAbd: [-25, 70], tmcp: [-10, 60], ip: [-20, 85],
+  cmcFlex: [-35, 60], cmcAbd: [-25, 70], tmcp: [-20, 60], ip: [-20, 85],
   // wrist: bending towards the thumb side (radial) up to 20°, the little-finger side up to 35°;
   // flexing the palm forward up to 60°, back up to 50°
   wristDev: [-35, 20], wristFlex: [-60, 50],
 };
 const clampTo = (v, [a, b]) => Math.min(b, Math.max(a, v));
 
-// Proportions (metres): chunky, cartoon-ish but hand-sized.
-// Proportions follow the emoji hands: the palm about four finger-widths across, slim fingers that
-// taper a little to round tips, a short little finger.
-const PALM = { w: 0.08, wWrist: 0.062, len: 0.088, thick: 0.029, round: 0.014 };
+/* The sculpted hand's own bones (hand space, metres), measured on its cross-sections: where each
+   finger's knuckle and tip joint sit inside it. */
+const M = (x, y, z) => new THREE.Vector3((x - 0.072) * 0.175, (y + 0.47) * 0.175 - 0.012, (z + 0.01) * 0.175);
+const BIND = {
+  index: [M(-0.0855, 0, -0.017), M(-0.0948, 0.360, 0.0005)],
+  middle: [M(0.068, 0, -0.010), M(0.076, 0.420, 0.0115)],
+  ring: [M(0.218, 0, 0), M(0.240, 0.373, 0.024)],
+  pinky: [M(0.358, -0.070, 0.010), M(0.396, 0.198, 0.0275)],
+  thumb: [M(-0.060, -0.360, -0.058), M(-0.190, -0.185, -0.059), M(-0.286, -0.070, -0.057), M(-0.360, -0.003, -0.053)],
+};
+const BIND_THUMB = { cmcFlex: -20.5, cmcAbd: 5.5, mcp: -20, ip: -3.3 }; // the thumb's pose in the sculpture
+const DEEP = 0.03; // the fingers' centre lines start this far below their knuckles, inside the palm
+
+/* Proportions (metres), after the 👏 reference: palm a little narrower than sculpted, fingers a little
+   longer and closer together. palmPoint moves the palm; the fingers follow their joints. */
+const ramp = (x) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
+const WRIST = { x: 0.0274, z: 0.0215, cz: -0.0065 }; // the wrist's half width and thickness: fits inside the sleeve
+const palmPoint = (p, half) => {
+  // half: how far the sculpture reaches at this height, { x0, x1, z0, z1 }. From the palm's widest part
+  // down it narrows smoothly to a round wrist that runs on into the sleeve.
+  const y = p.y, k = ramp((0.056 - y) / 0.054), mid = (a, b) => (a + b) / 2;
+  const cx = mid(half.x0, half.x1), cz = mid(half.z0, half.z1), hx = (half.x1 - half.x0) / 2, hz = (half.z1 - half.z0) / 2;
+  const wide = p.x * 0.86 - 0.007 * ramp(y / 0.07);
+  p.x = wide + k * ((p.x - cx) / hx * WRIST.x - wide);
+  p.z = p.z + k * (WRIST.cz + (p.z - cz) / hz * WRIST.z - p.z);
+  p.y = (y + 0.012) * 1.06 - 0.012 - 0.02 * ramp((0.004 - y) / 0.016);
+  return p;
+};
 const FINGER_DEF = {
-  //        knuckle x, y,     fan°, lengths [prox, mid, tip],   radii [prox, mid, tip]
-  index: { x: -0.0275, y: 0.083, fan: -6, len: [0.033, 0.021, 0.019], r: [0.0124, 0.0119, 0.0113] },
-  middle: { x: -0.0092, y: 0.088, fan: -1.5, len: [0.036, 0.024, 0.020], r: [0.0129, 0.0122, 0.0116] },
-  ring: { x: 0.0092, y: 0.085, fan: 3.5, len: [0.034, 0.022, 0.019], r: [0.0123, 0.0118, 0.0112] },
-  pinky: { x: 0.0262, y: 0.077, fan: 9, len: [0.024, 0.015, 0.014], r: [0.0112, 0.0108, 0.0101] },
+  //        knuckle x, y, z,     fan°, lengths [prox, mid, tip],   radii [prox, mid, tip]
+  index: { x: -0.0307, y: 0.0752, z: -0.0012, fan: -6, len: [0.0315, 0.0202, 0.0176], r: [0.0115, 0.0113, 0.0108] },
+  middle: { x: -0.0076, y: 0.0752, z: 0, fan: -1.5, len: [0.0364, 0.0243, 0.0202], r: [0.0123, 0.0121, 0.0116] },
+  ring: { x: 0.0150, y: 0.0752, z: 0.0017, fan: 3.5, len: [0.0326, 0.0211, 0.0181], r: [0.0113, 0.0111, 0.0106] },
+  pinky: { x: 0.0365, y: 0.0622, z: 0.0035, fan: 9, len: [0.0234, 0.0146, 0.0136], r: [0.0102, 0.0099, 0.0094] },
 };
 /* Thumb, as in the emoji: shorter than the fingers, thick at the base where it flows into the palm,
-   tapering a little to a round tip as wide as its shaft. */
-const THUMB_DEF = { base: new THREE.Vector3(-0.026, 0.024, -0.005), len: [0.033, 0.021, 0.019], r: [0.017, 0.0125, 0.0115], rTip: 0.0118 };
+   tapering a little to a round tip. */
+const THUMB_DEF = { base: new THREE.Vector3(-0.0200, 0.0084, -0.0084), len: [0.0382, 0.0275, 0.0195], r: [0.0190, 0.0136, 0.0128], rTip: 0.0112 };
 // for the grip in anim.js: the index finger's middle segment, and the thumb at the centre of its pad
 export const R_INDEX = FINGER_DEF.index.r[1], R_THUMB = (THUMB_DEF.r[2] + THUMB_DEF.rTip) / 2;
 
@@ -48,7 +70,7 @@ export const R_INDEX = FINGER_DEF.index.r[1], R_THUMB = (THUMB_DEF.r[2] + THUMB_
 export const SKIN_TONES = {
   // the default emoji yellow, then light → dark; base colours tuned so the lit hand, as rendered,
   // matches the reference emoji
-  yellow: 0xffd02a,
+  yellow: 0xffcb40,
   light: 0xe3dcca,
   'medium-light': 0xc9b399,
   medium: 0x9f7a63,
@@ -56,23 +78,11 @@ export const SKIN_TONES = {
   dark: 0x3d2d2a,
 };
 export const DEFAULT_SKIN = 'yellow';
-export const SLEEVE = 0x0080c8, CUFF = 0xffffff; // sleeve blue matched to the reference as rendered
+export const SLEEVE = 0x0080c8; // sleeve blue matched to the reference as rendered
 const skinColor = (s) => (typeof s === 'string' ? SKIN_TONES[s] ?? SKIN_TONES[DEFAULT_SKIN] : s);
 
-// Signed distances.
-function sdCapsule(p, a, b, ra, rb) {
-  const pa = p.clone().sub(a), ba = b.clone().sub(a);
-  const h = Math.min(1, Math.max(0, pa.dot(ba) / ba.dot(ba)));
-  return pa.sub(ba.multiplyScalar(h)).length() - (ra + (rb - ra) * h);
-}
-function smin(a, b, k) {
-  if (k <= 0) return Math.min(a, b);
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.min(a, b) - h * h * k * 0.25;
-}
-
 export class CartoonHand {
-  constructor({ sleeve = SLEEVE, cuff = CUFF, skin = DEFAULT_SKIN, resolution = 128 } = {}) {
+  constructor({ sleeve = SLEEVE, skin = DEFAULT_SKIN } = {}) {
     this.holder = new THREE.Group(); // place/turn the whole hand with this
     this.root = new THREE.Group(); // hand space: wrist at the origin
     this.holder.add(this.root);
@@ -82,7 +92,7 @@ export class CartoonHand {
     for (const f of FINGERS) {
       const d = FINGER_DEF[f];
       const knuckle = new THREE.Group();
-      knuckle.position.set(d.x, d.y, 0);
+      knuckle.position.set(d.x, d.y, d.z);
       const fan = new THREE.Group(); // fixed fan of the fingers
       fan.rotation.z = -deg(d.fan);
       knuckle.add(fan);
@@ -110,36 +120,33 @@ export class CartoonHand {
 
     // Surface.
     this.material = skinMaterial(skinColor(skin));
-    this.box = 0.24; // edge of the cube the surface lives in (hand space, centred below)
-    this.mc = new MarchingCubes(resolution, this.material, false, true, Math.round(90000 * (resolution / 84) ** 2));
-    this.mc.isolation = 0;
-    this.mc.scale.setScalar(this.box / 2);
-    this.mc.position.set(-0.005, 0.075, -0.01);
-    this.mc.castShadow = true;
-    this.mc.receiveShadow = true;
-    this.mc.frustumCulled = false;
-    this.root.add(this.mc);
+    this.skin = sculpture(this);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.skin.count * 3), 3));
+    g.setIndex(new THREE.BufferAttribute(this.skin.faces, 1));
+    this.mesh = new THREE.Mesh(g, this.material);
+    this.mesh.castShadow = this.mesh.receiveShadow = true;
+    this.mesh.frustumCulled = false;
+    this.mesh.userData.look = 'skin'; // how studio.js colours it
+    this.root.add(this.mesh);
 
-    // Sleeve down the forearm (−Y).
-    const lathe = (pts, color) => {
-      const m = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 48),
-        new THREE.MeshPhysicalMaterial({ color, roughness: 0.6, sheen: 0.1, sheenColor: 0xffffff }));
-      m.castShadow = true; m.receiveShadow = true;
-      return m;
-    };
-    // profile of a solid band: bottom at y1, top at y0, radius r, top edge rounded by rr
-    const band = (r, y0, y1, rr) => {
-      const pts = [[0, y1], [r, y1]];
-      for (let i = 0; i <= 8; i++) { const a = (i / 8) * Math.PI / 2; pts.push([r - rr + rr * Math.cos(a), y0 - rr + rr * Math.sin(a)]); }
-      pts.push([0, y0]);
-      return pts;
-    };
+    // Sleeve down the forearm (−Y): one plain sleeve, starting just below the wrist. Its edge is a soft
+    // rolled lip and it is hollow behind it, so the wrist comes out of an opening, not out of a lid.
     this.forearm = new THREE.Group();
-    this.forearm.position.set(0, 0.004, -0.002);
-    // one plain sleeve, starting just below the wrist
-    const sleeveMesh = lathe(band(0.0365, -0.004, -0.36, 0.009), sleeve);
-    sleeveMesh.scale.set(1, 1, 0.82);
-    this.forearm.add(sleeveMesh);
+    this.forearm.position.set(0, 0.006, -0.0065);
+    const R = 0.0365, LIP = 0.0042, TOP = -0.004; // outer radius, half the cloth's thickness, the edge
+    const pts = [[0, -0.36], [R, -0.36], [R, TOP - 0.03]];
+    for (let i = 0; i <= 14; i++) {
+      const a = (i / 14) * Math.PI;
+      pts.push([R - LIP + LIP * Math.cos(a), TOP - LIP + LIP * Math.sin(a)]);
+    }
+    pts.push([R - 2 * LIP, TOP - 0.03], [0, TOP - 0.03]);
+    this.sleeve = new THREE.Mesh(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), 96),
+      new THREE.MeshPhysicalMaterial({ color: sleeve, roughness: 0.6, sheen: 0.1, sheenColor: 0xffffff }));
+    this.sleeve.castShadow = this.sleeve.receiveShadow = true;
+    this.sleeve.scale.set(1, 1, 0.82);
+    this.sleeve.userData.look = 'sleeve';
+    this.forearm.add(this.sleeve);
     this.root.add(this.forearm);
 
     this.setWrist(0, 0);
@@ -237,122 +244,48 @@ export class CartoonHand {
     return out;
   }
 
-  // Palm: a rounded box tapering to the wrist, plus the pad at the base of the thumb.
-  _palm(p) {
-    const y = Math.min(PALM.len, Math.max(0, p.y));
-    const hw = (PALM.wWrist + (PALM.w - PALM.wWrist) * Math.min(1, y / (PALM.len * 0.55))) / 2;
-    // the top edge follows the knuckles' arch (lower at the little finger, a bit lower at the index),
-    // so there is no shelf above the outer knuckles
-    const ux = Math.min(1, (p.x / hw) ** 2);
-    const top = PALM.len - (p.x > 0 ? 0.012 : 0.006) * ux;
-    const q = new THREE.Vector3(Math.abs(p.x) - hw + PALM.round, Math.abs(p.y - top / 2) - top / 2 + PALM.round, Math.abs(p.z) - PALM.thick / 2 + PALM.round * 0.9);
-    const outside = new THREE.Vector3(Math.max(q.x, 0), Math.max(q.y, 0), Math.max(q.z, 0)).length();
-    let d = outside + Math.min(Math.max(q.x, q.y, q.z), 0) - PALM.round;
-    // the palm and the back of the hand dome a little (not flat slabs), so light rolls across them
-    const u = p.x / hw, v = (p.y - PALM.len * 0.45) / (PALM.len * 0.6);
-    d -= 0.005 * Math.max(0, 1 - u * u) * Math.max(0, 1 - v * v);
-    // thenar pad
-    const c = new THREE.Vector3(-0.022, 0.03, -0.008);
-    const e = p.clone().sub(c).multiply(new THREE.Vector3(1 / 0.022, 1 / 0.032, 1 / 0.017));
-    const de = (e.length() - 1) * 0.017;
-    d = smin(d, de, 0.012);
-    // wrist into the sleeve
-    d = smin(d, sdCapsule(p, new THREE.Vector3(0, 0.01, -0.001), new THREE.Vector3(0, -0.012, -0.001), 0.025, 0.025), 0.014);
-    return d;
-  }
-
+  // The surface for the current pose: the sculpted hand bent along the joints (skin.js).
   _rebuild() {
-    const caps = this.capsules();
-    const knuckles = {};
-    for (const f of FINGERS) knuckles[f] = this.at(this.joints[f].mcp);
-    knuckles.thumb = this.at(this.joints.thumb.cmc);
-    const chains = [...FINGERS, 'thumb'].map((f) => caps.filter((c) => c.finger === f));
-    // quick bounds per chain
-    const bounds = chains.map((ch) => {
-      const b = new THREE.Box3();
-      for (const c of ch) { b.expandByPoint(c.a); b.expandByPoint(c.b); }
-      return b.expandByScalar(0.016);
-    });
-    const palmBox = new THREE.Box3(new THREE.Vector3(-0.06, -0.02, -0.04), new THREE.Vector3(0.06, 0.105, 0.03));
-
-    const mc = this.mc;
-    mc.reset();
-    const n = mc.size, half = n / 2, s = this.box / 2;
-    const off = mc.position;
-    const p = new THREE.Vector3();
-    for (let z = 0; z < n; z++) {
-      const pz = off.z + ((z - half) / half) * s;
-      for (let y = 0; y < n; y++) {
-        const py = off.y + ((y - half) / half) * s;
-        for (let x = 0; x < n; x++) {
-          const px = off.x + ((x - half) / half) * s;
-          p.set(px, py, pz);
-          let d = palmBox.distanceToPoint(p) > 0.01 ? 1 : this._palm(p);
-          for (let i = 0; i < chains.length; i++) {
-            if (bounds[i].distanceToPoint(p) > 0.012) continue;
-            // the finger itself: a plain union of its segments — one even tube when straight, a round
-            // knuckle outside and a clean crease inside when bent (blending them swells the joints)
-            let df = Infinity;
-            for (const c of chains[i]) df = Math.min(df, sdCapsule(p, c.a, c.b, c.ra, c.rb));
-            // blended into the palm only near its knuckle, so neighbouring fingers stay apart
-            const f = i < 4 ? FINGERS[i] : 'thumb';
-            // (the thumb over a wider area: a broad web into the palm, not a neck)
-            const near = Math.max(0, 1 - p.distanceTo(knuckles[f]) / (f === 'thumb' ? 0.05 : 0.022));
-            d = smin(d, df, (f === 'thumb' ? 0.02 : 0.014) * near);
-          }
-          mc.field[x + y * n + z * n * n] = -d * 400; // inside > 0
-        }
-      }
-    }
-    this._occlusion();
-    mc.update();
+    const g = this.mesh.geometry;
+    this.skin.pose(this.chains(), g.attributes.position.array);
+    g.attributes.position.needsUpdate = true;
+    g.computeVertexNormals();
   }
 
-  /* Ambient occlusion from the distance field, into the vertex colours: for each grid point at the
-     surface, step out along the normal; where other parts of the hand come closer than the step
-     (between fingers, in the fist, where the thumb meets the palm) the surface gets darker and warmer. */
-  _occlusion() {
-    const mc = this.mc, n = mc.size, n2 = n * n, F = mc.field;
-    const h = this.box / n; // grid spacing (m)
-    const D = (i) => -F[i] / 400; // distance (m)
-    const sample = (gx, gy, gz) => { // trilinear, in grid units; outside the grid: far away
-      if (gx < 0 || gy < 0 || gz < 0 || gx >= n - 1 || gy >= n - 1 || gz >= n - 1) return 1;
-      const x0 = gx | 0, y0 = gy | 0, z0 = gz | 0, fx = gx - x0, fy = gy - y0, fz = gz - z0;
-      const i = x0 + y0 * n + z0 * n2;
-      const l = (a, b, t) => a + (b - a) * t;
-      return l(l(l(D(i), D(i + 1), fx), l(D(i + n), D(i + n + 1), fx), fy),
-        l(l(D(i + n2), D(i + n2 + 1), fx), l(D(i + n2 + n), D(i + n2 + n + 1), fx), fy), fz);
-    };
-    const STEPS = [0.003, 0.006, 0.010, 0.015, 0.021]; // m out along the normal
-    const W = [1, 0.85, 0.7, 0.55, 0.4];
-    const norm = STEPS.reduce((s, d, k) => s + d * W[k], 0);
-    const pal = mc.palette;
-    const [cr, cg, cb] = CREASE;
-    for (let z = 1; z < n - 1; z++) for (let y = 1; y < n - 1; y++) for (let x = 1; x < n - 1; x++) {
-      const i = x + y * n + z * n2;
-      const d = D(i);
-      if (Math.abs(d) > 2 * h) { pal[i * 3] = pal[i * 3 + 1] = pal[i * 3 + 2] = 1; continue; }
-      let nx = D(i + 1) - D(i - 1), ny = D(i + n) - D(i - n), nz = D(i + n2) - D(i - n2);
-      const len = Math.hypot(nx, ny, nz) || 1;
-      nx /= len; ny /= len; nz /= len;
-      let occ = 0;
-      for (let k = 0; k < STEPS.length; k++) {
-        const t = STEPS[k] - d; // from the surface point below this grid point
-        const got = sample(x + (nx * t) / h, y + (ny * t) / h, z + (nz * t) / h);
-        occ += W[k] * Math.max(0, STEPS[k] - got);
-      }
-      const ao = Math.max(0, 1 - 1.3 * (occ / norm)); // 1 open … 0 shut in
-      const a = ao * ao * (3 - 2 * ao);
-      pal[i * 3] = cr + (1 - cr) * a;
-      pal[i * 3 + 1] = cg + (1 - cg) * a;
-      pal[i * 3 + 2] = cb + (1 - cb) * a;
-    }
+  // The fingers' and the thumb's centre lines (hand space) for skin.js: the joints, and at each the
+  // sideways axis its bone turns about.
+  chains() {
+    const inv = this.root.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const side = (g) => new THREE.Vector3(1, 0, 0).applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion()).premultiply(inv));
+    const out = FINGERS.map((f) => {
+      const j = this.joints[f], d = FINGER_DEF[f], k = this.at(j.mcp);
+      const deep = new THREE.Vector3(-Math.sin(deg(d.fan)) * DEEP * 0.4, -DEEP, 0).add(k);
+      return { pts: [deep, k, this.at(j.pip), this.at(j.dip), this.at(j.tip)], x: [new THREE.Vector3(1, 0, 0), side(j.mcp), side(j.pip), side(j.dip), side(j.dip)] };
+    });
+    const t = this.joints.thumb;
+    out.push({ pts: [t.cmc, t.mcp, t.ip, t.tip].map((g) => this.at(g)), x: [side(t.cmc), side(t.mcp), side(t.ip), side(t.ip)] });
+    return out;
   }
 }
 
-// Colour of the deepest creases, as a multiplier of the skin colour (linear): a warm red-orange.
-const CREASE = [0.9, 0.55, 0.3];
-// …and of the edges turning away from the viewer, as in the references: the yellow deepens to orange.
+/* The sculpted hand tied to the joints; worked out once, shared by all hands. */
+let shared = null;
+function sculpture(hand) {
+  if (shared) return shared;
+  const X = new THREE.Vector3(1, 0, 0);
+  const bind = FINGERS.map((f) => {
+    const [k, t] = BIND[f], d = FINGER_DEF[f], sum = d.len[0] + d.len[1] + d.len[2];
+    const on = (l) => k.clone().lerp(t, l / sum);
+    const dir = t.clone().sub(k).normalize();
+    return { pts: [k.clone().addScaledVector(dir, -DEEP), k, on(d.len[0]), on(d.len[0] + d.len[1]), t], x: [X, X, X, X, X].map((v) => v.clone()) };
+  });
+  hand.setPose({ thumb: BIND_THUMB }, { surface: false });
+  bind.push({ pts: BIND.thumb, x: hand.chains()[4].x });
+  shared = createSkin({ bind, radius: [...FINGERS.map((f) => [...FINGER_DEF[f].r, FINGER_DEF[f].r[2] * 0.97]), [...THUMB_DEF.r, THUMB_DEF.rTip]], bend: [0.011, 0.011, 0.011, 0.011, 0.014], palm: palmPoint });
+  return shared;
+}
+
+// Colour of the edges turning away from the viewer, as in the references: the yellow deepens to orange.
 const EDGE = new THREE.Color(0.95, 0.56, 0.22);
 // …and of the parts in shade: they stay a saturated orange rather than going grey-brown.
 const SHADE = new THREE.Color(1.08, 0.86, 0.62);
@@ -360,7 +293,7 @@ const SHADE = new THREE.Color(1.08, 0.86, 0.62);
 /* Skin: soft and satin, no glossy coat. The colour deepens and warms at the edges that turn away
    from the viewer (a little like light through skin), and in the creases (vertex colours). */
 function skinMaterial(color) {
-  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.6, specularIntensity: 0.3, vertexColors: true });
+  const m = new THREE.MeshPhysicalMaterial({ color, roughness: 0.6, specularIntensity: 0.3 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.edgeTint = { value: EDGE };
     sh.uniforms.shadeTint = { value: SHADE };

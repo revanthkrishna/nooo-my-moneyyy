@@ -49,7 +49,7 @@ export const ASK = {
   arrive: [0, 0.6], // the triangle and their hand come in as in T; then they wait
   giverPeek: [0.2, 0.6], // meanwhile your hand rises, but only far enough to peek in
   peek: 0.62, // how far along its way in it stops (0 out of sight … 1 at the hand-off)
-  beckon: 0.9, // one "gimme": their fingers curl in twice
+  beckon: 1.1, // one "gimme": their fingers curl in twice
   every: 3, // and again every few seconds while they wait
 };
 
@@ -65,6 +65,23 @@ const OPEN = {
 // "Gimme": the fingers curl in towards the palm (spread as when open)
 const BECKON = {
   index: { mcp: 50, pip: 75, spread: 1 }, middle: { mcp: 52, pip: 78, spread: 0.5 }, ring: { mcp: 54, pip: 78, spread: -1 }, pinky: { mcp: 56, pip: 78, spread: -3 },
+};
+// Small living movements on top of the poses (none of them runs while the hands just wait):
+const bump = (x) => Math.sin(Math.PI * clamp01(x)) ** 2; // 0 → 1 → 0, starting and stopping gently
+const LIFE = {
+  settle: [0.3, 0.52], // arriving, their hand sinks a touch too far and comes back…
+  sink: 0.007, // (metres)
+  trail: 13, swing: 5, // …while its fingers trail behind, then swing a little past open (degrees)
+  peekSettle: [0.4, 0.6], // your hand does the same as it peeks in
+  meet: [0.84, 1.05], dip: 0.0045, // as their grip lands, both hands and the notes give a little
+  tug: 0.006, // each "gimme" curl pulls the hand up a touch
+};
+// Getting ready for the notes as they come near: fingers a little wider open, thumb out of the way.
+const readyFor = (p, r) => {
+  const out = {};
+  for (const f of FINGERS) out[f] = { ...p[f], mcp: p[f].mcp - 7 * r, pip: p[f].pip - 5 * r };
+  out.thumb = { ...p.thumb, cmcAbd: p.thumb.cmcAbd + 4 * r, ip: p.thumb.ip - 6 * r };
+  return out;
 };
 export const POSES = {};
 // The palm as three capsules (hand space), for collision checks.
@@ -95,9 +112,9 @@ const curveFn = (us, vs) => {
 };
 
 // Banknote look: a printed face on a thin card. Greens from the user's reference note icon
-// (#c8e279 lime, #75bd68 green), set a little darker here so they come out matching it under the
-// scene's light.
-export const NOTE_COLOURS = { paper: '#acd069', print: '#55aa54' };
+// (#c8e279 lime, #75bd68 green), set a little lighter here so they come out matching it under the
+// studio's light.
+export const NOTE_COLOURS = { paper: '#dbf285', print: '#83cd74' };
 function noteTexture() {
   const c = document.createElement('canvas');
   c.width = 624; c.height = 264;
@@ -193,6 +210,9 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   };
   POSES.hold = giver.solveThumb(() => thumbOn, { start: POSES.hold.thumb, avoid: () => thumbClear() + thumbAlong() }).pose;
   giver.setPose(POSES.hold, { surface: false });
+  // then only its last joint bends, until the tip presses on the notes
+  const tipOff = () => { const c = giver.capsules().find((q) => q.finger === 'thumb' && q.seg === 2); return c.b.sub(contact).dot(gn) - STACK / 2 - c.rb; };
+  for (let i = 0; i < 40 && tipOff() > 0.0011; i++) { POSES.hold.thumb.ip += 0.5; giver.setPose(POSES.hold, { surface: false }); }
   const gap = giver.thumbPad().sub(contact).dot(gn) * 2 - R_THUMB * 2; // ≈ notes' thickness
   POSES.release = mixPose(POSES.hold, OPEN, 0.85);
   POSES.release.thumb = { ...POSES.hold.thumb, cmcAbd: POSES.hold.thumb.cmcAbd + 16, cmcFlex: POSES.hold.thumb.cmcFlex - 8 };
@@ -342,6 +362,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     const k = i - (NOTES - 1) / 2;
     const m = new THREE.Mesh(new THREE.BoxGeometry(NOTE_W, NOTE_H, STACK / NOTES), [edge, edge, edge, edge, face, face]);
     m.castShadow = m.receiveShadow = true;
+    m.userData.look = 'note';
     const basis = new THREE.Matrix4().makeBasis(W.out.clone().applyAxisAngle(W.N, k * 0.02), W.X.clone().applyAxisAngle(W.N, k * 0.02), W.N);
     m.quaternion.setFromRotationMatrix(basis);
     m.position.copy(C).add(W.N.clone().multiplyScalar(k * (STACK / NOTES)));
@@ -364,11 +385,13 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const LEAD = { pinky: 0.06, ring: 0.04, middle: 0.02, index: 0 };
   // the fingers bend while the hand rotates: the tracked curve blended with a smooth even close
   const curve = Object.fromEntries(FINGERS.map((f) => [f, (u) => { const v = Math.min(1, u + LEAD[f] * (1 - u)); return 0.5 * meanCurve(v) + 0.5 * ease.inOut(v); }]));
-  const takerPoseAt = (u, nw) => {
+  // ready: 0 waiting … 1 opened up for the notes
+  const takerPoseAt = (u, nw, ready = 0) => {
+    const from = readyFor(WAIT, ready);
     const k = Object.fromEntries(FINGERS.map((f) => [f, curve[f](u)]));
     k.thumb = ease.inOut(seg(u, 0.35, 1)); // the thumb comes in a little later
     const want = { ...k };
-    const pose = () => mixPose(WAIT, POSES.hold, 0, k);
+    const pose = () => mixPose(from, POSES.hold, 0, k);
     taker.setPose(pose(), { surface: false });
     if (!nw) return pose();
     // A finger that would pass through the notes takes the nearest clear position — curling on past
@@ -421,6 +444,16 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const takerFrom = shift(takerWait, takerArm.clone().multiplyScalar(0.32));
   const takerTo = shift(takerAt, takerArm.clone().multiplyScalar(0.32).add(new THREE.Vector3(0, 0.05, 0)));
 
+  // Their fingers as the hand arrives: trailing behind, then swinging just past open, then still.
+  const arriving = (pose, t) => {
+    const bend = LIFE.trail * (1 - ease.inOut(seg(t, 0.12, 0.42))) - LIFE.swing * bump(seg(t, 0.36, LIFE.settle[1]));
+    if (Math.abs(bend) < 1e-6) return pose;
+    const out = { ...pose };
+    FINGERS.forEach((f) => { out[f] = { ...pose[f], mcp: pose[f].mcp + bend, pip: pose[f].pip + Math.max(0, bend) * 1.2 }; });
+    return out;
+  };
+  const nudge = (h, dir, d) => { if (d) { h.holder.position.addScaledVector(dir, d); h.holder.updateMatrixWorld(true); } };
+
   function at(t, { surface = true } = {}) {
     // You
     const gIn = ease.out(seg(t, ...T.giverIn));
@@ -430,6 +463,8 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     const gOut = xo * (0.4 + 0.6 * xo);
     if (gOut > 0) placeAt(giver, giverAt, giverTo, gOut);
     else placeAt(giver, giverFrom, giverAt, gIn);
+    const dip = -LIFE.dip * bump(seg(t, ...LIFE.meet)); // both hands and the notes together
+    nudge(giver, W.out, dip);
     // the fingers open over the release, alongside the drawing back (not all at once first)
     const gPose = mixPose(POSES.hold, POSES.release, 1 - (1 - seg(t, ...T.release)) ** 2);
     giver.holder.visible = t > T.giverIn[0] && gOut < 1;
@@ -450,6 +485,8 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
       taker.holder.position.copy(at_.p); taker.holder.quaternion.copy(at_.q); taker.holder.updateMatrixWorld(true);
     }
     else placeAt(taker, takerFrom, takerWait, kIn);
+    nudge(taker, W.out, dip);
+    nudge(taker, takerArm, -LIFE.sink * bump(seg(t, ...LIFE.settle)));
     taker.holder.visible = t > T.takerIn[0] && kOut < 1;
 
     // notes position now (needed for the fingers to stop on them)
@@ -460,7 +497,8 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     notes.visible = carrier.holder.visible;
     const nw = notesFrame();
 
-    const tPose = takerPoseAt(kOut > 0 ? 1 : u, t > T.giverIn[0] ? nw : null);
+    const ready = t < G0 ? ease.inOut(seg(t, 0.36, G0)) : 1;
+    const tPose = arriving(takerPoseAt(kOut > 0 ? 1 : u, t > T.giverIn[0] ? nw : null, ready), t);
     giver.setPose(gPose, { surface });
     taker.setPose(tPose, { surface });
   }
@@ -474,23 +512,30 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
      beckon = how far through one "gimme" (0 … 1). */
   const G0 = T.takerClose[0];
   const giverK0 = ease.out(seg(G0, ...T.giverIn)); // how far along its way in your hand is at G0
-  const beckonCurl = (b) => { // per finger, 0 open … 1 curled: two quick curls, all four together
-    const k = { thumb: 0 };
-    for (const f of FINGERS) k[f] = Math.sin(2 * Math.PI * clamp01(b)) ** 2;
-    return k;
+  // how far the fingers are curled, 0 open … 1 curled, all four together: they open a hair first,
+  // then curl twice, the second time a little softer
+  const beckonCurl = (b) => {
+    const x = clamp01((b - 0.07) / 0.93);
+    return Math.sin(2 * Math.PI * x) ** 2 * (1 - 0.2 * ease.inOut(seg(x, 0.3, 0.7))) - 0.1 * bump(b / 0.26);
   };
   function ask({ t = ASK.arrive[1], give = 0, beckon = 0 } = {}, { surface = true } = {}) {
+    const curl = beckonCurl(beckon);
     placeAt(taker, takerFrom, takerWait, ease.out(seg(t, ...T.takerIn)));
+    nudge(taker, takerArm, LIFE.tug * curl - LIFE.sink * bump(seg(t, ...LIFE.settle)));
     taker.holder.visible = t > T.takerIn[0];
     const gK = lerp(ASK.peek * ease.out(seg(t, ...ASK.giverPeek)), giverK0, give);
-    placeAt(giver, giverFrom, giverAt, gK);
+    placeAt(giver, giverFrom, giverAt, gK + 0.018 * bump(seg(t, ...LIFE.peekSettle)));
     giver.holder.visible = gK > 0;
     notes.matrix.copy(giver.holder.matrixWorld).multiply(notesInGiver);
     notes.matrixWorldNeedsUpdate = true;
     notes.visible = giver.holder.visible;
-    const tPose = takerPoseAt(0, giver.holder.visible ? notesFrame() : null);
+    const tPose = arriving(takerPoseAt(0, giver.holder.visible ? notesFrame() : null, ease.inOut(seg(give, 0.3, 0.9))), t);
     giver.setPose(POSES.hold, { surface });
-    taker.setPose(beckon > 0 ? mixPose(tPose, BECKON, 0, beckonCurl(beckon)) : tPose, { surface });
+    if (curl) {
+      const k = Object.fromEntries(FINGERS.map((f) => [f, curl])), p = mixPose(tPose, BECKON, 0, { ...k, thumb: 0 });
+      p.thumb.mcp += 5 * curl; p.thumb.ip += 8 * curl; // the thumb goes along a little
+      taker.setPose(p, { surface });
+    } else taker.setPose(tPose, { surface });
   }
 
   /* --- checks ---

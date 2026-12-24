@@ -25,7 +25,9 @@ const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dp
 const browser = await puppeteer.launch({
   executablePath: CHROME,
   headless: true,
-  args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars'],
+  // drawn on the graphics chip: the soft light is a lot of drawing (GL=swiftshader does it without one, slowly)
+  args: [`--use-angle=${process.env.GL || (process.platform === 'darwin' ? 'metal' : 'gl')}`, '--enable-unsafe-swiftshader', '--hide-scrollbars'],
+  protocolTimeout: 0,
 });
 try {
   const page = await browser.newPage();

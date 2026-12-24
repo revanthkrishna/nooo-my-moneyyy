@@ -6,7 +6,7 @@ A frosted-glass Reuleaux triangle (smoky, translucent, blurring the page behind 
 
 **You give it by dragging your hand up** to theirs: any upward drag on the triangle moves it, and only along its way up (sideways and downward movement do nothing). Let go past about a third of the way and it goes the rest of the way; let go earlier and it drops back to wait. With the keyboard, Tab to it and press Enter or Space. Then their hand closes on the top, finger by finger with the timing tracked from a real hand-off on video; you lift your thumb and draw your hand away, your fingers relaxing open as it goes; they lift away with the notes; the triangle slides back out to the corner. Only the triangle takes the pointer: the rest of the page stays clickable.
 
-The hands are emoji-yellow cartoon hands built in code (`design/hand3d/cartoon.js`): smooth, even fingers with joints that only bend the way a real hand's do, soft light, and warm orange in the creases and towards the edges.
+The hands are emoji-style 3D hands (`design/hand3d/cartoon.js`): one sculpted hand bent by joints that only move the way a real hand's do, with soft studio light and warm orange where fingers meet and in the shade.
 
 ## Try it
 
@@ -84,7 +84,7 @@ The extension used to play on order confirmations instead. That code is still th
 | `src/content.js` | Watches for card fields, relays page-hook signals, plays the animation once the page is showing |
 | `src/animation.js` | Plays the pre-rendered frames on a canvas in a closed shadow root: arrive, beckon every few seconds, follow your drag, then the hand-off. Only the triangle takes the pointer; with reduced motion it fades and shows stills |
 | `src/anim/` | The rendered animation: `frames/000.webp` … (24 fps, 640 px) and `anim.json`, in parts (arrive, beckon, drag, give). Generated, don't edit by hand |
-| `design/hand3d/` | The animation's source: a 3D scene rendered in ink style. `rig.js` (posable hand), `anim.js` (poses, layout, timing, collision check), `ink.js` (outline + inner lines), `anim.html` (scrub it) |
+| `design/hand3d/` | The animation's source, a 3D scene: `hand-mesh.js` (the sculpted hand, made by `bake-hand.mjs`), `skin.js` (bends it), `cartoon.js` (its joints and proportions, the sleeve), `studio.js` (light and colour), `anim.js` (poses, layout, timing, collision check), `anim.html` (scrub it). Not in the animation yet: `hand.js`, the same hand on a real hand's joints (`hand-rig.js`, made by `bake-rig.mjs` from the public-domain Godot XR Tools hand by Miodrag Sejic), shown in `poses.html` |
 | `assets/hands/` | The 3D hand model (WebXR generic hand, MIT licence) |
 | `scripts/render-frames.mjs` | Renders `design/hand3d/anim.html` into `src/anim/` with your local Chrome (`npm run render`) |
 | `design/logo/` | The logo: `money-wings.png` inside the animation's triangle (same shape and tilt) on a solid deep slate. Open `logo.html` to see it at every size |
