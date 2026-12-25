@@ -2,9 +2,9 @@
    rectangle, in src/animation.js). Each: points (the outline, in overlay units, 0..1 across the
    popup's square), shift (moves the hands to the middle of it) and bg (how it comes and goes). */
 (() => {
-  const HANDS_X = 0.7; // the middle of the hands in the frames
+  const HANDS_X = 0.727; // the middle of the hands in the frames
 
-  /* The triangle the popup had first (the logo still has it), past the page's top and right edges. */
+  /* The triangle the popup (and the logo) had first, past the page's top and right edges. */
   const triangle = {
     points: trianglePoints(),
     shift: [0.61 - HANDS_X, 0],

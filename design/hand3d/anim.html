@@ -49,7 +49,7 @@ const BARE = params.has('bare');
 const PH = window.PurchaseHandsAnimation;
 // where the hand-off sits in the overlay (the hands in the middle of the glass you see, see PH.SHAPE)
 const ROOM = Number(params.get('room') || 1.2); // the overlay's size against the hands'
-const HANDOFF = { x: Number(params.get('hx') || 0.69), y: Number(params.get('hy') || 0.4 / ROOM) };
+const HANDOFF = { x: Number(params.get('hx') || 0.717), y: Number(params.get('hy') || 0.4 / ROOM) };
 const OUTLINE = PH.shapePoints();
 const SLIDE_DIST = PH.slideDistance(OUTLINE);
 const MOTION = ['slide', 'fade'].includes(params.get('motion')) ? params.get('motion') : 'slide+fade';
