@@ -1,4 +1,4 @@
-/* The logo's shape, and the popup's first background: a Reuleaux triangle (constant width, each side
+/* The popup's first background, and the logo's: a Reuleaux triangle (constant width, each side
    an arc centred on the opposite corner) with softly rounded corners, in units of the popup's square.
    One corner points down into the page, turned 14° towards the right (dir: the direction it
    points, in degrees clockwise from the right); the side across the top runs just past the top

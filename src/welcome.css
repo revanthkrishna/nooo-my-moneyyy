@@ -51,7 +51,7 @@ main {
 
 /* Every block sits about 53px from the next, as the eye reads it: between lines of text that's
    baseline to the top of the short letters (the odd tall letter or descender doesn't count),
-   and from the logo it's the tip of the triangle to the top of the name's letters. Text boxes
+   and from the logo it's the bottom of the squircle to the top of the name's letters. Text boxes
    carry their own leading, so each margin is trimmed to land on that. (Measured with the font
    loaded; measure again after changing any size.) */
 
