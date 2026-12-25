@@ -2,7 +2,7 @@
 
    Their hand comes in and waits, asking for the money with a "gimme" curl of its fingers (once as
    it arrives, then every few seconds); yours peeks in at the bottom holding the notes. You give it
-   by dragging your hand up to theirs (any upward drag on the triangle, or Enter / Space when it has
+   by dragging your hand up to theirs (any upward drag on the glass, or Enter / Space when it has
    focus); then the hand-off plays and it all slides away. It keeps asking until you give.
    The first time (until you have given once), a "drag to give" hint shows right of the notes after
    the first few seconds: it fades in, holds still, moves up and fades out, then again after a pause,
@@ -67,37 +67,25 @@
     return part.start + Math.round(p * (part.count - 1));
   }
 
-  /* The glass background: a Reuleaux triangle (constant width, each side an arc centred on the
-     opposite corner) with softly rounded corners, in overlay units (0..1 across the square).
-     One corner points down into the page, turned 14° towards the right (dir: the direction it
-     points, in degrees clockwise from the right); the side across the top runs just past the top
-     edge and the right corner just past the right edge, so it sits flush in the page's corner.
-     Shape, size and angle as set by hand on the storyboard ("Glass triangle · shape and angle"). */
-  const SHAPE = { cx: 0.614, cy: 0.346, width: 0.983, round: 0.049, dir: 76 }; // 15% up from the storyboard's size
+  /* The glass background: a rectangle peeking in from the page's top-right corner, in overlay units
+     (0..1 across the square). Its top and right edges are `past` the page's, out of sight; the one
+     corner you see whole, bottom left, has a squircle's curve (a quarter of |x|^n + |y|^n = 1, like
+     Apple's app icons), starting `corner` away from where the edges would meet. */
+  const SHAPE = { left: 0.4, bottom: 0.875, past: 0.06, corner: 0.3, n: 5 };
 
-  /** Outline points of the rounded triangle: for each outward normal direction, the boundary point
-      that faces it (a corner's rounding, or a point on the arc opposite a corner). */
-  function shapePoints(n = 180, shape = SHAPE) {
-    const { cx, cy, width: w, round: r, dir } = shape;
-    const R = w / Math.sqrt(3);
-    const rad = (d) => (d * Math.PI) / 180;
-    const off = (a, b) => ((a - b + 540) % 360) - 180; // signed angle a − b in (−180, 180]
-    const V = [0, 1, 2].map((k) => [cx + R * Math.cos(rad(dir + 120 * k)), cy + R * Math.sin(rad(dir + 120 * k))]);
-    const pts = [];
-    for (let j = 0; j < n; j++) {
-      const phi = dir + (360 * j) / n;
-      const nx = Math.cos(rad(phi)), ny = Math.sin(rad(phi));
-      let p = null;
-      for (let k = 0; k < 3 && !p; k++) {
-        if (Math.abs(off(phi, dir + 120 * k)) <= 30) p = V[k];
-        else if (Math.abs(off(phi, dir + 120 * k + 180)) <= 30) p = [V[k][0] + w * nx, V[k][1] + w * ny];
-      }
-      pts.push([p[0] + r * nx, p[1] + r * ny]);
+  /** Outline points of the rectangle, clockwise from its bottom right. */
+  function shapePoints(steps = 48) {
+    const { left, bottom, past, corner: r, n } = SHAPE;
+    const pts = [[1 + past, bottom]];
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * (Math.PI / 2);
+      pts.push([left + r - r * Math.sin(a) ** (2 / n), bottom - r + r * Math.cos(a) ** (2 / n)]);
     }
+    pts.push([left, -past], [1 + past, -past]);
     return pts;
   }
 
-  /** How far the triangle moves along the diagonal (right and up, in overlay units) to be fully off the page. */
+  /** How far the glass moves along the diagonal (right and up, in overlay units) to be fully off the page. */
   function slideDistance(pts) {
     return Math.max(...pts.map(([x, y]) => Math.min(1 - x, y))) + 0.02;
   }
@@ -105,7 +93,7 @@
   /** How far `t` is through [a, b], 0 … 1 (a jump at b when the span is empty). */
   const progress = (t, a, b) => (b > a ? Math.min(1, Math.max(0, (t - a) / (b - a))) : t >= b ? 1 : 0);
 
-  /** The triangle's offset at `t` seconds: it slides in diagonally from the top-right corner,
+  /** The glass's offset at `t` seconds: it slides in diagonally from the top-right corner,
       easing to a stop, and slides back out the same way, speeding up as it goes.
       slide = { in: [t0, t1], out: [t0, t1] }; returns [dx, dy] in overlay units. */
   function slideAt(t, slide, dist) {
@@ -115,19 +103,19 @@
     return [away * dist, -away * dist];
   }
 
-  /** The triangle's opacity at `t` seconds when it fades in and out in place (smoothly, both ways).
+  /** The glass's opacity at `t` seconds when it fades in and out in place (smoothly, both ways).
       bg = { in: [t0, t1], out: [t0, t1] }. */
   function fadeAt(t, bg) {
     const smooth = (u) => u * u * (3 - 2 * u);
     return t < bg.out[0] ? smooth(progress(t, bg.in[0], bg.in[1])) : 1 - smooth(progress(t, bg.out[0], bg.out[1]));
   }
 
-  /** Where the triangle is and how visible at `t`: bg.motion 'fade' (in place, fading) or 'slide'
-      (diagonally from the corner). Returns { dx, dy, opacity }, offsets in overlay units. */
+  /** Where the glass is and how visible at `t`: bg.motion 'fade' (in place, fading), 'slide'
+      (diagonally from the corner) or 'slide+fade' (both at once). Returns { dx, dy, opacity }, offsets in overlay units. */
   function backgroundAt(t, bg, dist) {
-    if (bg.motion === 'slide') {
+    if (bg.motion !== 'fade') {
       const [dx, dy] = slideAt(t, bg, dist);
-      return { dx, dy, opacity: 1 };
+      return { dx, dy, opacity: bg.motion === 'slide' ? 1 : fadeAt(t, bg) };
     }
     return { dx: 0, dy: 0, opacity: fadeAt(t, bg) };
   }
@@ -236,21 +224,20 @@
     return { glass, rim, place };
   }
 
-  function makeOverlay(doc, size, px) {
+  function makeOverlay(doc, size, px, pts) {
     const host = doc.createElement('purchase-hands-overlay');
     host.style.cssText =
       `all: initial; position: fixed; top: 0; right: 0; width: ${size}px; height: ${size}px;` +
       'z-index: 2147483647; pointer-events: none; contain: strict;';
     const shadow = host.attachShadow({ mode: 'closed' });
-    // the triangle, for the glass and for what you can grab
-    const pts = shapePoints();
+    // the outline, for the glass and for what you can grab
     const clip = 'polygon(' + pts.map(([x, y]) => (x * 100).toFixed(2) + '% ' + (y * 100).toFixed(2) + '%').join(', ') + ')';
     const { glass, rim, place } = makeGlass(doc, size, pts, clip);
     const canvas = doc.createElement('canvas');
     canvas.width = px;
     canvas.height = px;
     canvas.style.cssText = `position: absolute; inset: 0; display: block; width: ${size}px; height: ${size}px;`;
-    // What you drag: the triangle only (clip-path also limits where it can be grabbed), so the page
+    // What you drag: the glass only (clip-path also limits where it can be grabbed), so the page
     // around it stays clickable. It takes pointers only while their hand waits.
     const hit = doc.createElement('div');
     hit.style.cssText =
@@ -303,17 +290,25 @@
     };
   }
 
+  const reducedMotion = () => !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const moved = (b, dx, dy) => ({ left: b.left + dx, right: b.right + dx, top: b.top + dy, bottom: b.bottom + dy });
+
   const skip = (reason) => {
     if (root.console) root.console.warn('[purchase-hands] animation skipped:', reason);
     return { ok: false, reason };
   };
 
-  async function play() {
+  /* look (only the test page passes one, to try out other backgrounds): { points: the outline instead
+     of the rectangle's, shift: [dx, dy] moving the hands, bg: how it comes and goes, instead of
+     anim.json's }, all in overlay units. */
+  async function play(look) {
     const doc = root.document;
     if (!doc || !doc.documentElement) return skip('no document');
     if (typeof root.createImageBitmap !== 'function') return skip('this browser cannot decode the frames');
     if (active) active.stop();
 
+    const pts = (look && look.points) || shapePoints();
+    const [sx, sy] = (look && look.shift) || [0, 0];
     let data, learnt;
     try {
       [data, learnt] = await Promise.all([load(), hintLearnt(), loadFont()]);
@@ -324,11 +319,14 @@
     const P = meta.parts;
     if (!P) return skip('the frames are from an older render (no parts in anim.json)');
     const size = overlaySize(root.innerWidth);
-    const { host, shadow, canvas, ctx, glass, rim, place, hit } = makeOverlay(doc, size, meta.size);
-    const hint = !learnt && meta.drag.notes ? makeHint(doc, size, meta.drag.notes) : null;
+    const { host, shadow, canvas, ctx, glass, rim, place, hit } = makeOverlay(doc, size, meta.size, pts);
+    const hint = !learnt && meta.drag.notes ? makeHint(doc, size, moved(meta.drag.notes, sx, sy)) : null;
     if (hint) shadow.appendChild(hint.el);
-    const bg = meta.bg;
-    const reduced = !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    const bg = (look && look.bg) || meta.bg;
+    // a fade moves on with every frame drawn (24 a second); this blends the steps between them
+    if (bg.motion !== 'slide' && !reducedMotion()) for (const el of [glass, rim]) el.style.transition = 'opacity 42ms linear';
+    const dist = slideDistance(pts);
+    const reduced = reducedMotion();
     const WAITING = P.arrive.start + P.arrive.count - 1; // their hand waiting, yours peeking
     const span = meta.drag.span * size; // px of upward drag from peeking to the hand-off
 
@@ -361,7 +359,14 @@
         if (stopped || !bmp || wanted !== i) return;
         place(tBg, bg); // the glass moves in step with the hands drawn in the frame
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+        // the frames carry the hands whole: cut them to the glass, where it is as it slides
+        const { dx, dy } = backgroundAt(tBg, bg, dist);
+        ctx.save();
+        ctx.beginPath();
+        pts.forEach(([x, y]) => ctx.lineTo((x + dx) * canvas.width, (y + dy) * canvas.height));
+        ctx.clip();
+        ctx.drawImage(bmp, sx * canvas.width, sy * canvas.height, canvas.width, canvas.height);
+        ctx.restore();
         drawnFrame = i;
         drawnBg = tBg;
       });

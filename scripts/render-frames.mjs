@@ -2,7 +2,7 @@
 /* Renders the 3D purchase animation (design/hand3d/anim.html) into WebP frames for the extension:
      src/anim/frames/000.webp … and src/anim/anim.json
    Needs the test server running (npm run serve) and Google Chrome installed.
-   Usage: node scripts/render-frames.mjs [--size 384] [--dpr 2] [--fps 24] [--pages 4] [--skin yellow] [--motion slide|fade]
+   Usage: node scripts/render-frames.mjs [--size 384] [--dpr 2] [--fps 24] [--pages 4] [--skin yellow] [--motion slide+fade|slide|fade]
    (skin tones: yellow (default), light, medium-light, medium, medium-dark, dark — see design/hand3d/cartoon.js) */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,8 +20,8 @@ const FPS = arg('fps', 24);
 const PAGES = arg('pages', 4); // pages drawing at the same time, each its share of the frames
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SKIN = (() => { const i = process.argv.indexOf('--skin'); return i > 0 ? process.argv[i + 1] : 'yellow'; })();
-const MOTION = (() => { const i = process.argv.indexOf('--motion'); return i > 0 ? process.argv[i + 1] : 'slide'; })();
-const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dpr=${DPR}&skin=${SKIN}&motion=${MOTION}`;
+const MOTION = (() => { const i = process.argv.indexOf('--motion'); return i > 0 ? process.argv[i + 1] : 'slide+fade'; })();
+const URL_ = `http://127.0.0.1:8787/design/hand3d/anim.html?bare&size=${SIZE}&dpr=${DPR}&skin=${SKIN}&motion=${encodeURIComponent(MOTION)}`;
 
 const browser = await puppeteer.launch({
   executablePath: CHROME,
@@ -56,12 +56,12 @@ try {
     fps: res.fps,
     count: res.count,
     size: res.size,
-    // The frames come in parts (first frame and count each): arrive (the triangle and their hand come
+    // The frames come in parts (first frame and count each): arrive (the glass and their hand come
     // in, yours peeks in; the last frame is the waiting one), beckon (one "gimme"), drag (your hand
     // from peeking to the hand-off, shown as it's dragged up) and give (the hand-off, to the end).
     // arrive and give have t0, the time their first frame shows, for moving the glass in step.
     parts: res.parts,
-    // How and when the glass triangle comes and goes (fade or slide, seconds); the player moves or
+    // How and when the glass comes and goes (sliding, fading or both, seconds); the player moves and
     // fades the glass in step with the frames. waitBg: the time the glass is in place while waiting.
     bg: res.bg,
     waitBg: res.waitBg,

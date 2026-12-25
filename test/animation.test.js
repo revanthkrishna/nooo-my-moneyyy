@@ -85,17 +85,19 @@ test('the manifest loads the player and exposes the frames to pages', () => {
   assert.ok(war.includes('src/anim/*'), 'anim.json and the frames under it (a * matches across folders)');
 });
 
-test('the glass background is a Reuleaux triangle: the same width in every direction', () => {
+test('the glass is a rectangle with one soft corner, at its bottom left', () => {
   const pts = A.shapePoints();
-  const want = A.SHAPE.width + 2 * A.SHAPE.round;
-  for (let deg = 0; deg < 180; deg += 3) {
-    const n = [Math.cos((deg * Math.PI) / 180), Math.sin((deg * Math.PI) / 180)];
-    const proj = pts.map(([x, y]) => x * n[0] + y * n[1]);
-    assert.ok(Math.abs(Math.max(...proj) - Math.min(...proj) - want) < 0.002, `width at ${deg}°`);
+  const { left, bottom, past, corner, n } = A.SHAPE;
+  const has = (x, y) => pts.some(([a, b]) => Math.abs(a - x) < 1e-9 && Math.abs(b - y) < 1e-9);
+  assert.ok(has(1 + past, bottom) && has(left, -past) && has(1 + past, -past), 'the other three corners are square');
+  assert.ok(!has(left, bottom), 'the bottom left one is not');
+  for (const [x, y] of pts.filter(([a, b]) => a < left + corner && b > bottom - corner)) {
+    const u = (left + corner - x) / corner, v = (y - (bottom - corner)) / corner;
+    assert.ok(Math.abs(u ** n + v ** n - 1) < 1e-6, 'it follows the squircle');
   }
 });
 
-test('the triangle fills the top-right corner, peeks past the top and right edges, and stays on the overlay', () => {
+test('the glass fills the top-right corner, peeks past the top and right edges, and stays on the overlay', () => {
   const pts = A.shapePoints();
   const inside = (x, y) => {
     let c = false;
@@ -110,8 +112,8 @@ test('the triangle fills the top-right corner, peeks past the top and right edge
   assert.ok(Math.min(...pts.map((p) => p[0])) >= 0 && Math.max(...pts.map((p) => p[1])) <= 1, 'not cut by the overlay box');
 });
 
-test('anim.json says how the triangle comes and goes', () => {
-  assert.ok(meta.bg && ['fade', 'slide'].includes(meta.bg.motion), 'bg.motion');
+test('anim.json says how the glass comes and goes', () => {
+  assert.ok(meta.bg && ['fade', 'slide', 'slide+fade'].includes(meta.bg.motion), 'bg.motion');
   for (const t of [meta.waitBg, P.give.t0]) assert.ok(meta.bg.in[1] <= t && t <= meta.bg.out[0], "the glass is in place while waiting and as the hand-off starts");
 });
 
@@ -124,6 +126,14 @@ test('fading: invisible at both ends, fully there in between, never moving', () 
   for (let t = 0; t <= meta.bg.out[1]; t += 0.02) {
     const { dx, dy, opacity } = at(t);
     assert.ok(dx === 0 && dy === 0 && opacity >= 0 && opacity <= 1, `at ${t}`);
+  }
+});
+
+test('sliding and fading at once: the same slide and the same fade together', () => {
+  for (let t = 0; t <= meta.bg.out[1]; t += 0.02) {
+    const both = A.backgroundAt(t, { ...meta.bg, motion: 'slide+fade' }, 1);
+    const { dx, dy } = A.backgroundAt(t, { ...meta.bg, motion: 'slide' }, 1);
+    assert.deepStrictEqual(both, { dx, dy, opacity: A.fadeAt(t, meta.bg) });
   }
 });
 

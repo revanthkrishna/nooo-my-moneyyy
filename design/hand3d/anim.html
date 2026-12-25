@@ -41,18 +41,18 @@ const params = new URLSearchParams(location.search);
 const S = Number(params.get('size') || 420);       // CSS px of the square overlay
 const DPR = Number(params.get('dpr') || 2);
 const PX = Math.round(S * DPR);
-// The glass Reuleaux triangle (src/animation.js) sits in the top-right corner, past the top and right
+// The glass rectangle (src/animation.js) sits in the top-right corner, past the top and right
 // edges. The extension draws the glass itself (it blurs the page behind); the frames carry only the
-// hands, clipped to the triangle (where it is as it slides, if it slides). Here (not ?bare) a flat tint
-// stands in for the glass. ?motion=slide (default) | fade: how the triangle comes and goes.
+// hands, whole: the player cuts them to the glass. Here (not ?bare) they're cut too, and a flat tint
+// stands in for the glass. ?motion=slide+fade (default) | slide | fade: how the glass comes and goes.
 const BARE = params.has('bare');
 const PH = window.PurchaseHandsAnimation;
-// where the hand-off sits in the overlay (the triangle's centre is close by, see PH.SHAPE)
+// where the hand-off sits in the overlay (the hands in the middle of the glass you see, see PH.SHAPE)
 const ROOM = Number(params.get('room') || 1.2); // the overlay's size against the hands'
-const HANDOFF = { x: Number(params.get('hx') || 0.6), y: Number(params.get('hy') || 0.4 / ROOM) };
+const HANDOFF = { x: Number(params.get('hx') || 0.69), y: Number(params.get('hy') || 0.4 / ROOM) };
 const OUTLINE = PH.shapePoints();
 const SLIDE_DIST = PH.slideDistance(OUTLINE);
-const MOTION = params.get('motion') === 'fade' ? 'fade' : 'slide';
+const MOTION = ['slide', 'fade'].includes(params.get('motion')) ? params.get('motion') : 'slide+fade';
 
 const gl = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
 gl.setPixelRatio(1);
@@ -73,7 +73,7 @@ const DIST = Number(params.get('dist') || 1.05); // (was 0.85: the hands a littl
 const target = anim.layout.noteCentre.clone().add(new THREE.Vector3(0, -0.02, Number(params.get('tz') || -0.03)));
 cam.position.set(target.x, target.y + Math.sin(ELEV) * DIST, target.z + Math.cos(ELEV) * DIST);
 cam.lookAt(target);
-// The camera's own square is smaller than the overlay (ROOM times), so the triangle can grow around
+// The camera's own square is smaller than the overlay (ROOM times), so the glass can have room around
 // the hands without changing how they look; the view is shifted to put the hand-off at HANDOFF.
 const FULL = PX / ROOM;
 cam.setViewOffset(FULL, FULL, 0.5 * FULL - HANDOFF.x * PX, 0.5 * FULL - HANDOFF.y * PX, PX, PX);
@@ -117,8 +117,8 @@ function draw(s, c2d = ctx) {
     c2d.globalAlpha = opacity;
     c2d.fill();
     c2d.globalAlpha = 1;
+    c2d.clip();
   }
-  c2d.clip();
   c2d.drawImage(gl.domElement, 0, 0);
   c2d.restore();
 }

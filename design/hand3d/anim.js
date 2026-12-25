@@ -1,14 +1,14 @@
-/* The purchase animation, eye-line (45°) view, inside the glass corner triangle.
+/* The purchase animation, eye-line (45°) view, inside the glass rectangle in the page's corner.
 
    Hands: the emoji hand on real joints (hand.js, dressed by cartoon.js).
    Notes: three banknotes standing upright, facing you.
 
    Story (≈1.6 s):
-     triangle slides in from the corner (or fades in) → their open hand comes down from the top, turned to receive, and waits →
+     glass slides and fades in from the corner → their open hand comes down from the top, turned to receive, and waits →
      your hand comes straight up holding the notes at their bottom centre (thumb on the front,
      fingers curled behind) → their hand closes on the top centre the same way, finger by finger
      with the timing tracked from the reference video (IMG_6128) → your thumb lifts and you slide
-     down and away → their hand lifts away with the notes → triangle slides (or fades) back out.
+     down and away → their hand lifts away with the notes → the glass slides and fades back out.
 
    Everything is a pure function of time t, so frames can be rendered in any order. */
 import * as THREE from 'three';
@@ -32,7 +32,7 @@ const ease = {
 
 // Timings in seconds.
 export const T = {
-  bgIn: [0, 0.22], // the glass triangle slides in from the corner, or fades in (src/animation.js backgroundAt)
+  bgIn: [0, 0.3], // the glass slides in from the corner, fading in (src/animation.js backgroundAt)
   takerIn: [0.05, 0.45], // their open hand comes down first and waits, turned about 45°
   giverIn: [0.22, 0.6], // your hand brings the notes up to it
   takerClose: [0.52, 0.94], // it rotates and closes on the notes together, smoothly
@@ -40,15 +40,15 @@ export const T = {
   release: [0.94, 1.16], // your thumb lifts off and your fingers relax open…
   giverOut: [0.95, 1.38], // …while your hand draws back down the notes' line and away, in one motion
   takerOut: [1.02, 1.4], // they pull back with the notes
-  bgOut: [1.42, 1.58], // …and back out the same way
+  bgOut: [1.38, 1.6], // …and back out the same way
   end: 1.6,
 };
 
 // Asking for it (the extension's version, see ask() below), in seconds.
 export const ASK = {
-  arrive: [0, 0.6], // the triangle and their hand come in as in T; then they wait
+  arrive: [0, 0.6], // the glass and their hand come in as in T; then they wait
   giverPeek: [0.2, 0.6], // meanwhile your hand rises, but only far enough to peek in
-  peekFrom: -0.35, // where along its way in it starts: below the triangle, out of sight
+  peekFrom: -0.35, // where along its way in it starts: below the glass, out of sight
   peek: 0.62, // and where it stops, its wrist and a little sleeve showing (1 at the hand-off)
   beckon: 1.1, // one "gimme": their fingers curl in twice
   every: 3, // and again every few seconds while they wait
@@ -449,7 +449,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     // You
     const gIn = ease.out(seg(t, ...T.giverIn));
     // drawing back starts with the fingers opening — already moving from the first frame — and
-    // gathers speed on the way out, carrying on past T.giverOut until it's below the triangle's edge
+    // gathers speed on the way out, carrying on past T.giverOut until it's below the glass's edge
     const xo = Math.max(0, (t - T.giverOut[0]) / (T.giverOut[1] - T.giverOut[0]));
     const gOut = xo * (0.4 + 0.6 * xo);
     if (gOut > 0) placeAt(giver, giverAt, giverTo, gOut);
@@ -458,7 +458,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     nudge(giver, W.out, dip);
     // the fingers open over the release, alongside the drawing back (not all at once first)
     const gPose = mixPose(POSES.hold, POSES.release, 1 - (1 - seg(t, ...T.release)) ** 2);
-    giver.holder.visible = t > T.giverIn[0] && t < T.bgOut[0];
+    giver.holder.visible = t > T.giverIn[0] && t < T.end;
 
     // The notes: with you until their hand has closed, then with them.
     const holder = t < T.grip[1] ? giver : taker;
