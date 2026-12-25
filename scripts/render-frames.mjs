@@ -2,7 +2,7 @@
 /* Renders the 3D purchase animation (design/hand3d/anim.html) into WebP frames for the extension:
      src/anim/frames/000.webp … and src/anim/anim.json
    Needs the test server running (npm run serve) and Google Chrome installed.
-   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] [--skin yellow] [--motion slide|fade]
+   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] [--pages 4] [--skin yellow] [--motion slide|fade]
    (skin tones: yellow (default), light, medium-light, medium, medium-dark, dark — see design/hand3d/cartoon.js) */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -17,6 +17,7 @@ const arg = (name, def) => {
 const SIZE = arg('size', 320);
 const DPR = arg('dpr', 2);
 const FPS = arg('fps', 24);
+const PAGES = arg('pages', 4); // pages drawing at the same time, each its share of the frames
 const CHROME = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const SKIN = (() => { const i = process.argv.indexOf('--skin'); return i > 0 ? process.argv[i + 1] : 'yellow'; })();
 const MOTION = (() => { const i = process.argv.indexOf('--motion'); return i > 0 ? process.argv[i + 1] : 'slide'; })();
@@ -30,11 +31,16 @@ const browser = await puppeteer.launch({
   protocolTimeout: 0,
 });
 try {
-  const page = await browser.newPage();
-  page.on('pageerror', (e) => console.error('page error:', e.message));
-  await page.goto(URL_, { waitUntil: 'load' });
-  await page.waitForFunction(() => document.title.includes('ready'), { timeout: 60000 });
-  const res = await page.evaluate((fps) => window.exportFrames(fps, 'image/webp', 0.86), FPS);
+  const shares = await Promise.all(Array.from({ length: PAGES }, async (_, n) => {
+    const page = await browser.newPage();
+    page.on('pageerror', (e) => console.error('page error:', e.message));
+    await page.goto(URL_, { waitUntil: 'load' });
+    await page.waitForFunction(() => document.title.includes('ready'), { timeout: 60000 });
+    return page.evaluate((fps, share) => window.exportFrames(fps, 'image/webp', 0.86, 24, share), FPS, [n, PAGES]);
+  }));
+  const res = shares[0];
+  res.frames = res.frames.map((_, i) => shares[i % PAGES].frames[i]);
+  if (res.frames.some((d) => !d?.startsWith('data:image/webp'))) throw new Error('some frames are missing; the old ones are kept');
 
   const outDir = path.join(root, 'src', 'anim');
   const frameDir = path.join(outDir, 'frames');

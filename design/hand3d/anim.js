@@ -1,6 +1,6 @@
 /* The purchase animation, eye-line (45°) view, inside the glass corner triangle.
 
-   Hands: the cartoon hand built in code (cartoon.js) — joints that only bend like a real hand's.
+   Hands: the emoji hand on real joints (hand.js, dressed by cartoon.js).
    Notes: three banknotes standing upright, facing you.
 
    Story (≈1.6 s):
@@ -12,7 +12,7 @@
 
    Everything is a pure function of time t, so frames can be rendered in any order. */
 import * as THREE from 'three';
-import { CartoonHand, FINGERS, DEFAULT_SKIN, R_INDEX, R_THUMB } from './cartoon.js';
+import { CartoonHand, FINGERS, DEFAULT_SKIN, R_INDEX, R_THUMB, SLEEVE_R } from './cartoon.js';
 
 export const MINT = '#62D3A1';
 export const NOTES = 3;
@@ -58,13 +58,13 @@ export const ASK = {
 // the other fingers curled under it; the thumb lies along the index on top.
 const HOLD_FINGERS = { index: { mcp: 30, pip: 82 }, middle: { mcp: 32, pip: 80 }, ring: { mcp: 36, pip: 80 }, pinky: { mcp: 40, pip: 80 } };
 const OPEN = {
-  // fingers close together, spread a little and evenly (with the knuckle fan: −4°, −1.3°, 1.3°, 4°)
-  index: { mcp: 5, pip: 6, spread: 1 }, middle: { mcp: 6, pip: 7, spread: 0.5 }, ring: { mcp: 7, pip: 8, spread: -1 }, pinky: { mcp: 8, pip: 9, spread: -3 },
-  thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 },
+  // fingers close together, spread a little and evenly (with their own fan: −3.5°, −1°, 2°, 5°)
+  index: { mcp: 5, pip: 6, spread: -1.5 }, middle: { mcp: 6, pip: 7, spread: -1 }, ring: { mcp: 7, pip: 8, spread: -0.5 }, pinky: { mcp: 8, pip: 9, spread: -1 },
+  thumb: { flex: 0, abd: 6, mcp: 4, ip: 6 },
 };
 // "Gimme": the fingers curl in towards the palm (spread as when open)
 const BECKON = {
-  index: { mcp: 50, pip: 75, spread: 1 }, middle: { mcp: 52, pip: 78, spread: 0.5 }, ring: { mcp: 54, pip: 78, spread: -1 }, pinky: { mcp: 56, pip: 78, spread: -3 },
+  index: { mcp: 50, pip: 75, spread: -1.5 }, middle: { mcp: 52, pip: 78, spread: -1 }, ring: { mcp: 54, pip: 78, spread: -0.5 }, pinky: { mcp: 56, pip: 78, spread: -1 },
 };
 // Small living movements on top of the poses (none of them runs while the hands just wait):
 const bump = (x) => Math.sin(Math.PI * clamp01(x)) ** 2; // 0 → 1 → 0, starting and stopping gently
@@ -80,12 +80,12 @@ const LIFE = {
 const readyFor = (p, r) => {
   const out = {};
   for (const f of FINGERS) out[f] = { ...p[f], mcp: p[f].mcp - 7 * r, pip: p[f].pip - 5 * r };
-  out.thumb = { ...p.thumb, cmcAbd: p.thumb.cmcAbd + 4 * r, ip: p.thumb.ip - 6 * r };
+  out.thumb = { ...p.thumb, flex: p.thumb.flex - 4 * r, ip: p.thumb.ip - 6 * r };
   return out;
 };
 export const POSES = {};
 // The palm as three capsules (hand space), for collision checks.
-const PALM_CAPS = [-0.024, 0, 0.024].map((x) => ({ finger: 'palm', a: new THREE.Vector3(x * 0.8, 0.012, 0), b: new THREE.Vector3(x, 0.07, 0), ra: 0.014, rb: 0.014 }));
+const PALM_CAPS = [-0.02, 0.01, 0.04].map((x) => ({ finger: 'palm', a: new THREE.Vector3(x * 0.8, 0.012, -0.007), b: new THREE.Vector3(x, 0.066, -0.002), ra: 0.016, rb: 0.016 }));
 
 const mixPose = (a, b, k, perFinger = null) => {
   const out = {};
@@ -114,7 +114,7 @@ const curveFn = (us, vs) => {
 // Banknote look: a printed face on a thin card. Greens from the user's reference note icon
 // (#c8e279 lime, #75bd68 green), set a little lighter here so they come out matching it under the
 // studio's light.
-export const NOTE_COLOURS = { paper: '#dbf285', print: '#83cd74' };
+export const NOTE_COLOURS = { paper: '#e1fa88', print: '#87d375' };
 function noteTexture() {
   const c = document.createElement('canvas');
   c.width = 624; c.height = 264;
@@ -158,7 +158,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
 
   /* --- the holding grip (hand space): fingers curled, the thumb pad pressing the notes onto the
          side of the index finger's middle segment --- */
-  giver.setPose({ ...HOLD_FINGERS, thumb: { cmcFlex: 10, cmcAbd: 15, mcp: 10, ip: 12 } }, { surface: false });
+  giver.setPose({ ...HOLD_FINGERS, thumb: { flex: 20, abd: 20, mcp: 15, ip: 12 } }, { surface: false });
   const thumbGoal = giver.at(giver.joints.index.pip).lerp(giver.at(giver.joints.index.dip), 0.15)
     .add(giver.radial('index').multiplyScalar(R_INDEX + STACK + 0.0012 + R_THUMB));
   // the thumb points straight along the hand, wrist → fingers (IMG_6135 at 14 s)
@@ -215,7 +215,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   for (let i = 0; i < 40 && tipOff() > 0.0011; i++) { POSES.hold.thumb.ip += 0.5; giver.setPose(POSES.hold, { surface: false }); }
   const gap = giver.thumbPad().sub(contact).dot(gn) * 2 - R_THUMB * 2; // ≈ notes' thickness
   POSES.release = mixPose(POSES.hold, OPEN, 0.85);
-  POSES.release.thumb = { ...POSES.hold.thumb, cmcAbd: POSES.hold.thumb.cmcAbd + 16, cmcFlex: POSES.hold.thumb.cmcFlex - 8 };
+  POSES.release.thumb = { ...POSES.hold.thumb, abd: POSES.hold.thumb.abd + 14, flex: POSES.hold.thumb.flex - 8 };
   // Release: the thumb lifts off and the fingers relax open as you let go.
 
   /* --- placing a hand so its grip point lands on K, thumb towards you, the notes running out of
@@ -226,7 +226,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     // palm and wrist
     for (const c of PALM_CAPS) caps.push({ finger: 'palm', a: c.a.clone().applyMatrix4(m), b: c.b.clone().applyMatrix4(m), r: c.ra });
     const fm = h.forearm.matrixWorld;
-    caps.push({ finger: 'arm', a: new THREE.Vector3(0, -0.01, 0).applyMatrix4(fm), b: new THREE.Vector3(0, -0.2, 0).applyMatrix4(fm), r: 0.036 });
+    caps.push({ finger: 'arm', a: new THREE.Vector3(0, -0.05, 0).applyMatrix4(fm), b: new THREE.Vector3(0, -0.2, 0).applyMatrix4(fm), r: SLEEVE_R });
     return caps;
   };
   const place = (h, beta, K, dirSign) => {
@@ -324,10 +324,10 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   // already stretched out sideways as it will be in the grip, so closing only bends it in onto the
   // notes — it never has to swing out round them and come back. It may wait a little further out
   // still (thumbOut) to let the notes in.
-  const WAIT_THUMB = { cmcFlex: -26, cmcAbd: 30, mcp: 6, ip: 8 };
+  const WAIT_THUMB = { flex: -2, abd: 8, mcp: 2, ip: 6 };
   const waitPose = (open, thumbOut) => {
     const p = mixPose(OPEN, POSES.hold, open);
-    p.thumb = { ...WAIT_THUMB, cmcAbd: WAIT_THUMB.cmcAbd + thumbOut };
+    p.thumb = { ...WAIT_THUMB, abd: WAIT_THUMB.abd + thumbOut };
     return p;
   };
   // where the notes pass on their way in: up your arm's line as your hand brings them (and, to be
@@ -417,7 +417,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     let out = pose();
     lastLift = 0;
     if (intrusion(taker, nw, only).mm > 0) {
-      const lifted = (l) => { const p = pose(); p.thumb = { ...p.thumb, cmcAbd: (p.thumb.cmcAbd || 0) + 35 * l, cmcFlex: (p.thumb.cmcFlex || 0) - 15 * l }; return p; };
+      const lifted = (l) => { const p = pose(); p.thumb = { ...p.thumb, abd: (p.thumb.abd || 0) + 28 * l, flex: (p.thumb.flex || 0) - 15 * l }; return p; };
       let lo = 0, hi = 1;
       taker.setPose(lifted(1), { surface: false });
       if (intrusion(taker, nw, only).mm <= 0) {

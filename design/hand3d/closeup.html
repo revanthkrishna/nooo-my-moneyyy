@@ -36,16 +36,16 @@ const studio = createStudio(gl, { size: PX, box: 0.2, quality: Number(params.get
 const tilt = new THREE.Group(); tilt.rotation.x = -Math.PI / 4;
 
 const SHOTS = [
-  { name: 'Raised hand (palm)', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { cmcAbd: 40 } }, rot: [0.05, Math.PI + 0.1, 0], pos: [0, -0.085, 0] },
-  { name: 'Raised hand (back)', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { cmcAbd: 40 } }, rot: [0.05, 0.15, 0], pos: [0, -0.085, 0] },
-  { name: 'Fist (front)', pose: { index: { mcp: 88, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 }, thumb: { cmcFlex: 45, cmcAbd: 5, mcp: 35, ip: 35 } }, rot: [Math.PI / 2 - 0.35, 0, 0], pos: [0, 0.01, -0.05] },
-  { name: 'Fist (side)', pose: { index: { mcp: 88, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 }, thumb: { cmcFlex: 45, cmcAbd: 5, mcp: 35, ip: 35 } }, rot: [-0.2, -1.3, 0.1], pos: [0, -0.06, 0] },
-  { name: 'Half curl', pose: { index: { mcp: 40, pip: 50 }, middle: { mcp: 45, pip: 55 }, ring: { mcp: 50, pip: 60 }, pinky: { mcp: 55, pip: 65 }, thumb: { cmcAbd: 25, mcp: 15, ip: 20 } }, rot: [-0.3, -0.9, 0.1], pos: [0, -0.07, 0] },
-  { name: 'Waiting, palm up', pose: { index: { mcp: 10, pip: 12, spread: 2 }, middle: { mcp: 12, pip: 14 }, ring: { mcp: 14, pip: 16, spread: -2 }, pinky: { mcp: 16, pip: 18, spread: -5 }, thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 } }, rot: [-0.35, Math.PI * 1.08, 0.25], pos: [0, -0.075, 0] },
+  { name: 'Raised hand (palm)', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { abd: 11 } }, rot: [0.05, Math.PI + 0.1, 0], pos: [0, -0.085, 0] },
+  { name: 'Raised hand (back)', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { abd: 11 } }, rot: [0.05, 0.15, 0], pos: [0, -0.085, 0] },
+  { name: 'Fist (front)', pose: { index: { mcp: 88, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 }, thumb: { flex: 45, abd: 19, mcp: 58, ip: 8 } }, rot: [Math.PI / 2 - 0.35, 0, 0], pos: [0, 0.01, -0.05] },
+  { name: 'Fist (side)', pose: { index: { mcp: 88, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 }, thumb: { flex: 45, abd: 19, mcp: 58, ip: 8 } }, rot: [-0.2, -1.3, 0.1], pos: [0, -0.06, 0] },
+  { name: 'Half curl', pose: { index: { mcp: 40, pip: 50 }, middle: { mcp: 45, pip: 55 }, ring: { mcp: 50, pip: 60 }, pinky: { mcp: 55, pip: 65 }, thumb: { abd: 4, mcp: 15, ip: 20 } }, rot: [-0.3, -0.9, 0.1], pos: [0, -0.07, 0] },
+  { name: 'Waiting, palm up', pose: { index: { mcp: 10, pip: 12, spread: 2 }, middle: { mcp: 12, pip: 14 }, ring: { mcp: 14, pip: 16, spread: -2 }, pinky: { mcp: 16, pip: 18, spread: -5 }, thumb: { flex: 4, abd: 7, mcp: 6, ip: 8 } }, rot: [-0.35, Math.PI * 1.08, 0.25], pos: [0, -0.075, 0] },
   // thumb studies (6–8): thumbs up as in the reference emoji, and the thumb bent across the palm
-  { name: 'Thumbs up', pose: { index: { mcp: 88, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 }, thumb: { cmcAbd: 10, cmcFlex: -20, mcp: 0, ip: 0 } }, rot: [0, 0.35, -Math.PI / 2], pos: [-0.06, 0.0, 0] },
-  { name: 'Thumb bent', pose: { index: { mcp: 20, pip: 20 }, middle: { mcp: 20, pip: 20 }, ring: { mcp: 20, pip: 20 }, pinky: { mcp: 20, pip: 20 }, thumb: { cmcAbd: 30, cmcFlex: 20, mcp: 35, ip: 45 } }, rot: [0.1, Math.PI + 0.5, 0], pos: [0, -0.07, 0] },
-  { name: 'Thumb from the side', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { cmcAbd: 25, mcp: 15, ip: 20 } }, rot: [0, Math.PI / 2 + 0.2, 0], pos: [0, -0.08, 0] },
+  { name: 'Thumbs up', pose: { index: { mcp: 88, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 }, thumb: { flex: -15, mcp: -22, ip: -10 } }, rot: [0, 0.35, -Math.PI / 2], pos: [-0.06, 0.0, 0] },
+  { name: 'Thumb bent', pose: { index: { mcp: 20, pip: 20 }, middle: { mcp: 20, pip: 20 }, ring: { mcp: 20, pip: 20 }, pinky: { mcp: 20, pip: 20 }, thumb: { flex: 20, abd: 6, mcp: 35, ip: 45 } }, rot: [0.1, Math.PI + 0.5, 0], pos: [0, -0.07, 0] },
+  { name: 'Thumb from the side', pose: { index: { spread: -4 }, middle: {}, ring: { spread: 4 }, pinky: { spread: 8 }, thumb: { abd: 4, mcp: 15, ip: 20 } }, rot: [0, Math.PI / 2 + 0.2, 0], pos: [0, -0.08, 0] },
 ];
 
 const hand = new CartoonHand({ skin: params.get('skin') || undefined });

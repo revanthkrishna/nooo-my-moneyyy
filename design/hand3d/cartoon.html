@@ -31,11 +31,11 @@ setupRenderer(gl);
 
 // Poses, in degrees, within the joint limits (see cartoon.js).
 const POSES = {
-  'Open': { index: { spread: -6 }, middle: {}, ring: { spread: 5 }, pinky: { spread: 11 }, thumb: { cmcAbd: 18 } },
+  'Open': { index: { spread: -6 }, middle: {}, ring: { spread: 5 }, pinky: { spread: 11 }, thumb: {} },
   'Waiting, palm up': {
     // as in the animation: fingers close together, spread a little and evenly
     index: { mcp: 10, pip: 12, spread: 2 }, middle: { mcp: 12, pip: 14, spread: 0.2 }, ring: { mcp: 14, pip: 16, spread: -2.2 }, pinky: { mcp: 16, pip: 18, spread: -5 },
-    thumb: { cmcAbd: 32, cmcFlex: 4, mcp: 6, ip: 8 },
+    thumb: { flex: 4, abd: 7, mcp: 6, ip: 8 },
   },
   'Holding the notes': {
     index: { mcp: 62, pip: 75 }, middle: { mcp: 70, pip: 85 }, ring: { mcp: 76, pip: 90 }, pinky: { mcp: 80, pip: 92 },
@@ -43,7 +43,7 @@ const POSES = {
   },
   'Closed': {
     index: { mcp: 85, pip: 100 }, middle: { mcp: 88, pip: 102 }, ring: { mcp: 88, pip: 102 }, pinky: { mcp: 88, pip: 100 },
-    thumb: { cmcFlex: 45, cmcAbd: 5, mcp: 35, ip: 35 },
+    thumb: { flex: 45, abd: 19, mcp: 58, ip: 8 },
   },
 };
 const VIEWS = {
@@ -67,7 +67,7 @@ for (const [name, pose] of Object.entries(POSES)) {
   hand.setPose(pose);
   if (name === 'Holding the notes') {
     // thumb pad 2.4 cm from the side of the index finger's middle segment: room for the notes
-    hand.setPose({ ...pose, thumb: { cmcFlex: 10, cmcAbd: 15, mcp: 10, ip: 12 } }, { surface: false });
+    hand.setPose({ ...pose, thumb: { flex: 10, mcp: 10, ip: 12 } }, { surface: false });
     const goal = () => hand.at(hand.joints.index.pip).lerp(hand.at(hand.joints.index.dip), 0.4).add(hand.radial('index').multiplyScalar(0.0122 + 0.003 + 0.0122));
     const g = goal();
     const r = hand.solveThumb(() => g);

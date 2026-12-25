@@ -152,7 +152,7 @@ const notesBox = (s) => {
 // extension plays as needed: arrive (their hand comes in, yours peeks in; its last frame is the
 // waiting one), beckon (one "gimme", played now and then while waiting), drag (your hand from
 // peeking to the hand-off, shown as you drag it up), give (the hand-off from there to the end).
-window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9, dragSteps = 24) => {
+window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9, dragSteps = 24, [mine, pages] = [0, 1]) => { // several pages can share the work: this one draws every pages-th frame
   const states = { arrive: [], beckon: [], drag: [], give: [] };
   const nA = Math.ceil(ASK.arrive[1] * fps);
   for (let i = 0; i <= nA; i++) states.arrive.push({ ask: { t: Math.min(i / fps, ASK.arrive[1]) } });
@@ -169,6 +169,7 @@ window.exportFrames = async (fps = 24, type = 'image/webp', quality = 0.9, dragS
   for (const [name, list] of Object.entries(states)) {
     parts[name] = { start: frames.length, count: list.length };
     for (const s of list) {
+      if (frames.length % pages !== mine) { frames.push(null); continue; }
       draw(s, c2);
       frames.push(c.toDataURL(type, quality));
     }
