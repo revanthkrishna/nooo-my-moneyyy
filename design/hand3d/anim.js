@@ -74,14 +74,6 @@ const LIFE = {
   trail: 13, swing: 5, // …while its fingers trail behind, then swing a little past open (degrees)
   peekSettle: [0.4, 0.6], // your hand does the same as it peeks in
   meet: [0.84, 1.05], dip: 0.0045, // as their grip lands, both hands and the notes give a little
-  tug: 0.006, // each "gimme" curl pulls the hand up a touch
-};
-// Getting ready for the notes as they come near: fingers a little wider open, thumb out of the way.
-const readyFor = (p, r) => {
-  const out = {};
-  for (const f of FINGERS) out[f] = { ...p[f], mcp: p[f].mcp - 7 * r, pip: p[f].pip - 5 * r };
-  out.thumb = { ...p.thumb, flex: p.thumb.flex - 4 * r, ip: p.thumb.ip - 6 * r };
-  return out;
 };
 export const POSES = {};
 // The palm as three capsules (hand space), for collision checks.
@@ -385,13 +377,11 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   const LEAD = { pinky: 0.06, ring: 0.04, middle: 0.02, index: 0 };
   // the fingers bend while the hand rotates: the tracked curve blended with a smooth even close
   const curve = Object.fromEntries(FINGERS.map((f) => [f, (u) => { const v = Math.min(1, u + LEAD[f] * (1 - u)); return 0.5 * meanCurve(v) + 0.5 * ease.inOut(v); }]));
-  // ready: 0 waiting … 1 opened up for the notes
-  const takerPoseAt = (u, nw, ready = 0) => {
-    const from = readyFor(WAIT, ready);
+  const takerPoseAt = (u, nw) => {
     const k = Object.fromEntries(FINGERS.map((f) => [f, curve[f](u)]));
     k.thumb = ease.inOut(seg(u, 0.35, 1)); // the thumb comes in a little later
     const want = { ...k };
-    const pose = () => mixPose(from, POSES.hold, 0, k);
+    const pose = () => mixPose(WAIT, POSES.hold, 0, k);
     taker.setPose(pose(), { surface: false });
     if (!nw) return pose();
     // A finger that would pass through the notes takes the nearest clear position — curling on past
@@ -497,8 +487,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     notes.visible = carrier.holder.visible;
     const nw = notesFrame();
 
-    const ready = t < G0 ? ease.inOut(seg(t, 0.36, G0)) : 1;
-    const tPose = arriving(takerPoseAt(kOut > 0 ? 1 : u, t > T.giverIn[0] ? nw : null, ready), t);
+    const tPose = arriving(takerPoseAt(kOut > 0 ? 1 : u, t > T.giverIn[0] ? nw : null), t);
     giver.setPose(gPose, { surface });
     taker.setPose(tPose, { surface });
   }
@@ -521,7 +510,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
   function ask({ t = ASK.arrive[1], give = 0, beckon = 0 } = {}, { surface = true } = {}) {
     const curl = beckonCurl(beckon);
     placeAt(taker, takerFrom, takerWait, ease.out(seg(t, ...T.takerIn)));
-    nudge(taker, takerArm, LIFE.tug * curl - LIFE.sink * bump(seg(t, ...LIFE.settle)));
+    nudge(taker, takerArm, -LIFE.sink * bump(seg(t, ...LIFE.settle)));
     taker.holder.visible = t > T.takerIn[0];
     const gK = lerp(ASK.peek * ease.out(seg(t, ...ASK.giverPeek)), giverK0, give);
     placeAt(giver, giverFrom, giverAt, gK + 0.018 * bump(seg(t, ...LIFE.peekSettle)));
@@ -529,12 +518,11 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     notes.matrix.copy(giver.holder.matrixWorld).multiply(notesInGiver);
     notes.matrixWorldNeedsUpdate = true;
     notes.visible = giver.holder.visible;
-    const tPose = arriving(takerPoseAt(0, giver.holder.visible ? notesFrame() : null, ease.inOut(seg(give, 0.3, 0.9))), t);
+    const tPose = arriving(takerPoseAt(0, giver.holder.visible ? notesFrame() : null), t);
     giver.setPose(POSES.hold, { surface });
     if (curl) {
-      const k = Object.fromEntries(FINGERS.map((f) => [f, curl])), p = mixPose(tPose, BECKON, 0, { ...k, thumb: 0 });
-      p.thumb.mcp += 5 * curl; p.thumb.ip += 8 * curl; // the thumb goes along a little
-      taker.setPose(p, { surface });
+      const k = Object.fromEntries(FINGERS.map((f) => [f, curl])); // only the four fingers move
+      taker.setPose(mixPose(tPose, BECKON, 0, { ...k, thumb: 0 }), { surface });
     } else taker.setPose(tPose, { surface });
   }
 
