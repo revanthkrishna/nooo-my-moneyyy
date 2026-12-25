@@ -48,7 +48,8 @@ const PX = Math.round(S * DPR);
 const BARE = params.has('bare');
 const PH = window.PurchaseHandsAnimation;
 // where the hand-off sits in the overlay (the triangle's centre is close by, see PH.SHAPE)
-const HANDOFF = { x: Number(params.get('hx') || 0.6), y: Number(params.get('hy') || 0.4) };
+const ROOM = Number(params.get('room') || 1.2); // the overlay's size against the hands'
+const HANDOFF = { x: Number(params.get('hx') || 0.6), y: Number(params.get('hy') || 0.4 / ROOM) };
 const OUTLINE = PH.shapePoints();
 const SLIDE_DIST = PH.slideDistance(OUTLINE);
 const MOTION = params.get('motion') === 'fade' ? 'fade' : 'slide';
@@ -72,8 +73,10 @@ const DIST = Number(params.get('dist') || 1.05); // (was 0.85: the hands a littl
 const target = anim.layout.noteCentre.clone().add(new THREE.Vector3(0, -0.02, Number(params.get('tz') || -0.03)));
 cam.position.set(target.x, target.y + Math.sin(ELEV) * DIST, target.z + Math.cos(ELEV) * DIST);
 cam.lookAt(target);
-// Shift the view so the hand-off sits in the middle of the triangle.
-cam.setViewOffset(PX, PX, (0.5 - HANDOFF.x) * PX, (0.5 - HANDOFF.y) * PX, PX, PX);
+// The camera's own square is smaller than the overlay (ROOM times), so the triangle can grow around
+// the hands without changing how they look; the view is shifted to put the hand-off at HANDOFF.
+const FULL = PX / ROOM;
+cam.setViewOffset(FULL, FULL, 0.5 * FULL - HANDOFF.x * PX, 0.5 * FULL - HANDOFF.y * PX, PX, PX);
 cam.updateProjectionMatrix();
 
 const out = document.getElementById('out');

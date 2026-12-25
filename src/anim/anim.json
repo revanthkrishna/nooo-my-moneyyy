@@ -1,7 +1,7 @@
 {
   "fps": 24,
   "count": 92,
-  "size": 640,
+  "size": 768,
   "parts": {
     "arrive": {
       "start": 0,
@@ -38,16 +38,16 @@
     "every": 3
   },
   "drag": {
-    "span": 0.2553,
+    "span": 0.2128,
     "from": {
       "x": 0.5998,
-      "y": 0.6768
+      "y": 0.564
     },
     "notes": {
-      "left": 0.5228,
-      "right": 0.6767,
-      "top": 0.5186,
-      "bottom": 0.8271
+      "left": 0.5357,
+      "right": 0.6639,
+      "top": 0.4321,
+      "bottom": 0.6892
     }
   },
   "stillFrame": 76

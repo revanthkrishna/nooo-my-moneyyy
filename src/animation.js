@@ -19,8 +19,8 @@
 (function (root) {
   'use strict';
 
-  const MIN_SIZE = 220; // CSS px of the square overlay
-  const MAX_SIZE = 340;
+  const MIN_SIZE = 264; // CSS px of the square overlay
+  const MAX_SIZE = 408;
   const HINT_FONT = 'nooo-my-moneyyy-mulish'; // Mulish (SIL OFL), only the letters of the hint
   const HINT_FONT_FILE = 'assets/fonts/mulish-700-drag-to-give.woff2';
   const HINT_TEXT = 'drag\nto\ngive';
@@ -29,7 +29,7 @@
   const HINT_PAUSE_MS = 3000; // and the gap before the next
   const GIVE_AT = 0.35; // let go past this much of the way up and it goes the rest of the way
   const SETTLE_PER_S = 3; // how fast your hand finishes the way up, or drops back, after you let go
-  const KEEP_DECODED = 16; // decoded frames kept at once (each is a 640 px bitmap)
+  const KEEP_DECODED = 16; // decoded frames kept at once (each is a 768 px bitmap)
 
   // Where the frames live: the extension package, or next to this script on a test page.
   const scriptSrc = root.document && root.document.currentScript && root.document.currentScript.src;
@@ -45,9 +45,9 @@
     return 'src/anim/';
   }
 
-  /** Overlay size in CSS px for a viewport width: about a quarter of the width, within limits. */
+  /** Overlay size in CSS px for a viewport width: a bit over a quarter of the width, within limits. */
   function overlaySize(vw) {
-    return Math.round(Math.max(MIN_SIZE, Math.min(MAX_SIZE, (vw || 1280) * 0.24)));
+    return Math.round(Math.max(MIN_SIZE, Math.min(MAX_SIZE, (vw || 1280) * 0.288)));
   }
 
   /** Which frame of a part (meta.parts.arrive, …) to show `ms` after it started, or -1 once it's over. */
@@ -269,10 +269,10 @@
      The outer box places it; the inner one rises and fades. */
   function makeHint(doc, size, notes) {
     const box = doc.createElement('div');
-    const px = Math.round(size * 0.052);
+    const px = Math.round(size * 0.0433);
     box.style.cssText =
       'position: absolute; pointer-events: none; transition: opacity 200ms ease-out;' +
-      `left: ${((notes.right + 0.035) * size).toFixed(1)}px; top: ${(((notes.top + notes.bottom) / 2) * size).toFixed(1)}px;` +
+      `left: ${((notes.right + 0.029) * size).toFixed(1)}px; top: ${(((notes.top + notes.bottom) / 2) * size).toFixed(1)}px;` +
       'transform: translateY(-50%);';
     const text = doc.createElement('div');
     text.textContent = HINT_TEXT;

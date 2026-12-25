@@ -48,7 +48,8 @@ export const T = {
 export const ASK = {
   arrive: [0, 0.6], // the triangle and their hand come in as in T; then they wait
   giverPeek: [0.2, 0.6], // meanwhile your hand rises, but only far enough to peek in
-  peek: 0.62, // how far along its way in it stops (0 out of sight … 1 at the hand-off)
+  peekFrom: -0.35, // where along its way in it starts: below the triangle, out of sight
+  peek: 0.62, // and where it stops, its wrist and a little sleeve showing (1 at the hand-off)
   beckon: 1.1, // one "gimme": their fingers curl in twice
   every: 3, // and again every few seconds while they wait
 };
@@ -448,8 +449,8 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     // You
     const gIn = ease.out(seg(t, ...T.giverIn));
     // drawing back starts with the fingers opening — already moving from the first frame — and
-    // gathers speed on the way out
-    const xo = seg(t, ...T.giverOut);
+    // gathers speed on the way out, carrying on past T.giverOut until it's below the triangle's edge
+    const xo = Math.max(0, (t - T.giverOut[0]) / (T.giverOut[1] - T.giverOut[0]));
     const gOut = xo * (0.4 + 0.6 * xo);
     if (gOut > 0) placeAt(giver, giverAt, giverTo, gOut);
     else placeAt(giver, giverFrom, giverAt, gIn);
@@ -457,7 +458,7 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     nudge(giver, W.out, dip);
     // the fingers open over the release, alongside the drawing back (not all at once first)
     const gPose = mixPose(POSES.hold, POSES.release, 1 - (1 - seg(t, ...T.release)) ** 2);
-    giver.holder.visible = t > T.giverIn[0] && gOut < 1;
+    giver.holder.visible = t > T.giverIn[0] && t < T.bgOut[0];
 
     // The notes: with you until their hand has closed, then with them.
     const holder = t < T.grip[1] ? giver : taker;
@@ -512,9 +513,9 @@ export async function createAnim(scene, { skin = DEFAULT_SKIN, captured = null }
     placeAt(taker, takerFrom, takerWait, ease.out(seg(t, ...T.takerIn)));
     nudge(taker, takerArm, -LIFE.sink * bump(seg(t, ...LIFE.settle)));
     taker.holder.visible = t > T.takerIn[0];
-    const gK = lerp(ASK.peek * ease.out(seg(t, ...ASK.giverPeek)), giverK0, give);
+    const gK = lerp(lerp(ASK.peekFrom, ASK.peek, ease.out(seg(t, ...ASK.giverPeek))), giverK0, give);
     placeAt(giver, giverFrom, giverAt, gK + 0.018 * bump(seg(t, ...LIFE.peekSettle)));
-    giver.holder.visible = gK > 0;
+    giver.holder.visible = t > ASK.giverPeek[0];
     notes.matrix.copy(giver.holder.matrixWorld).multiply(notesInGiver);
     notes.matrixWorldNeedsUpdate = true;
     notes.visible = giver.holder.visible;

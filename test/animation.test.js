@@ -72,9 +72,9 @@ test('one showing of the hint still lasts 2.25 s', () => {
 });
 
 test('overlay size stays within limits', () => {
-  assert.strictEqual(A.overlaySize(400), 220);
-  assert.strictEqual(A.overlaySize(1200), 288);
-  assert.strictEqual(A.overlaySize(4000), 340);
+  assert.strictEqual(A.overlaySize(400), 264);
+  assert.strictEqual(A.overlaySize(1200), 346);
+  assert.strictEqual(A.overlaySize(4000), 408);
 });
 
 test('the manifest loads the player and exposes the frames to pages', () => {

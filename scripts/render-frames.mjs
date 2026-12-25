@@ -2,7 +2,7 @@
 /* Renders the 3D purchase animation (design/hand3d/anim.html) into WebP frames for the extension:
      src/anim/frames/000.webp … and src/anim/anim.json
    Needs the test server running (npm run serve) and Google Chrome installed.
-   Usage: node scripts/render-frames.mjs [--size 320] [--dpr 2] [--fps 24] [--pages 4] [--skin yellow] [--motion slide|fade]
+   Usage: node scripts/render-frames.mjs [--size 384] [--dpr 2] [--fps 24] [--pages 4] [--skin yellow] [--motion slide|fade]
    (skin tones: yellow (default), light, medium-light, medium, medium-dark, dark — see design/hand3d/cartoon.js) */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,7 +14,7 @@ const arg = (name, def) => {
   const i = process.argv.indexOf('--' + name);
   return i > 0 ? Number(process.argv[i + 1]) : def;
 };
-const SIZE = arg('size', 320);
+const SIZE = arg('size', 384);
 const DPR = arg('dpr', 2);
 const FPS = arg('fps', 24);
 const PAGES = arg('pages', 4); // pages drawing at the same time, each its share of the frames
